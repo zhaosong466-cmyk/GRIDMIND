@@ -1,0 +1,924 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0B0E0F">
+  <title>GRIDMIND · F1 AI 赛控台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='7' fill='%23FF5A1F'/%3E%3Cpath d='M26 12.5A10 10 0 1 0 28.5 20v-2.2h-8.4' fill='none' stroke='%23101314' stroke-width='3.6'/%3E%3Ccircle cx='29' cy='8' r='2.3' fill='%23BDF03A'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+  <link rel="stylesheet" href="hub.css">
+  <script src="hub.js" defer></script>
+</head>
+<body>
+<!--
+  GRIDMIND · RACE CONTROL DESK (pitwall/static)
+  ============================================================================
+  视觉方向：「PIT WALL TIMING SHEET / 围场计时纸」——把转播计时塔的冷峻数据感，
+  与工程师夹板上那张暖白通话记录纸放在同一张台面上。
+    · 石墨黑 #0B0E0F / 面板 #121718 当作赛道沥青与碳纤维底板
+    · 暖白 #F2EDE2 只留给「通话记录纸」，让长文本成为视觉中心
+    · 信号橙 #FF5A1F = 需要车手/工程师立刻注意的操作与主动策略
+    · 荧光绿 #BDF03A = 生命信号（链路、在线、正在收音、健康状态）
+    · 黄色 #FFB224 只用于预警（降级、等待、中优先级）；禁用紫蓝渐变/玻璃拟态
+  字体全部来自本机（Bahnschrift 数字、Microsoft YaHei UI 中文、Segoe UI 兜底），
+  无外部 CDN、无网络字体、无图片依赖；图形为内联 SVG 与 CSS。
+  信息架构：顶栏（品牌/链路/档位/模式）→ 左赛况塔 → 中工程师频道（呼吸纸面
+  + 建议条 + 输入坞 + 按住说话）→ 右遥测台与赛会事件流。HUD 模式为独立紧凑层。
+  所有动态文本由 app.js 以 textContent 写入，绝不拼 innerHTML。
+-->
+<div class="app" id="app">
+
+  <!-- ══════════ TOP BAR ══════════ -->
+  <header class="topbar" aria-label="应用顶栏">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 36 36" role="img">
+          <rect x="1" y="1" width="34" height="34" rx="7" fill="#FF5A1F"/>
+          <path d="M25.8 12.3A10 10 0 1 0 28.4 20.2v-2.4h-8.6" fill="none" stroke="#111516" stroke-width="3.7" stroke-linecap="square"/>
+          <rect x="21" y="16.1" width="10.5" height="2.9" fill="#111516"/>
+          <circle cx="29.6" cy="7.6" r="2.2" fill="#BDF03A"/>
+        </svg>
+      </span>
+      <span class="brand-text">
+        <span class="brand-name">GRIDMIND</span>
+        <span class="brand-tag">F1 AI RACE ENGINEER · 赛控台</span>
+      </span>
+      <span class="brand-ver" id="appVersion">v1.0.0</span>
+    </div>
+
+    <div class="top-status" role="status" aria-label="系统状态">
+      <span class="tchip tchip--mode" id="modeChip" data-state="idle" data-pulse="off" title="演示 / 实时模式">
+        <i class="tdot" aria-hidden="true"></i><span class="tchip-val" id="modeLabel">实时</span>
+      </span>
+      <span class="tchip" id="linkChip" data-state="warn" data-pulse="off" title="界面与本地服务的实时数据链路">
+        <i class="tdot" aria-hidden="true"></i><span class="tchip-k">WS</span><span class="tchip-val" id="linkLabel">连接中</span>
+      </span>
+      <span class="tchip" id="udpChip" data-state="idle" data-pulse="off" title="F1 25 UDP 遥测">
+        <i class="tdot" aria-hidden="true"></i><span class="tchip-k">UDP</span><span class="tchip-val" id="udpLabel">等待遥测</span>
+      </span>
+      <span class="tchip" id="apiChip" data-state="idle" data-pulse="off" title="大模型 API 状态">
+        <i class="tdot" aria-hidden="true"></i><span class="tchip-k">AI</span><span class="tchip-val" id="apiLabel">未配置</span>
+      </span>
+      <button class="gear-chip" id="topGearChip" type="button" title="点击切换回答档位（同时调节主动频率与回答深度）">
+        <span class="gear-chip-k">档位</span><b id="topGearLabel">标准</b>
+      </button>
+    </div>
+
+    <div class="top-actions">
+      <button class="btn btn--ghost btn--hud" id="hudBtn" type="button" title="切换紧凑 HUD 悬浮视图">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><rect x="12.5" y="11" width="6" height="6" rx="1" fill="currentColor" stroke="none"/><path d="M6 8h7"/></svg>
+        <span id="hudBtnLabel">HUD 模式</span>
+      </button>
+      <button class="btn btn--paper" id="settingsBtn" type="button" title="打开工程配置台">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h8M17 7h3M4 17h3M12 17h8"/><circle cx="14.5" cy="7" r="2.4"/><circle cx="9.5" cy="17" r="2.4"/></svg>
+        <span>设置</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ══════════ MAIN CONSOLE ══════════ -->
+  <main class="console">
+
+    <!-- ── LEFT · TIMING TOWER ── -->
+    <aside class="rail rail--timing" aria-label="赛况与计时">
+      <section class="panel timing-panel">
+        <header class="panel-head">
+          <div>
+            <span class="eyebrow">LIVE TIMING</span>
+            <h2>赛况塔</h2>
+          </div>
+          <span class="session-badge" id="sessionBadge" data-live="false" title="当前遥测会话类型">等待遥测</span>
+        </header>
+
+        <div class="timing-hero">
+          <div class="hero-cell">
+            <span class="lbl">名次 <i>POS</i></span>
+            <div class="hero-num"><span class="hero-prefix">P</span><b id="tPosition">--</b><small id="tPosTotal">/--</small></div>
+          </div>
+          <span class="hero-sep" aria-hidden="true"></span>
+          <div class="hero-cell hero-cell--lap">
+            <span class="lbl">圈数 <i>LAP</i></span>
+            <div class="hero-num"><b id="tLap">--</b><small id="tLapTotal">/--</small></div>
+          </div>
+        </div>
+
+        <div class="sectors" aria-label="赛段用时">
+          <div class="sector"><span class="sector-k">S1</span><b id="tS1">--</b></div>
+          <div class="sector"><span class="sector-k">S2</span><b id="tS2">--</b></div>
+          <div class="sector"><span class="sector-k">S3</span><b id="tS3">--</b></div>
+        </div>
+
+        <dl class="timing-list">
+          <div class="tl-row"><dt>最快圈 <i>BEST</i></dt><dd id="tBest">--:--.---</dd></div>
+          <div class="tl-row"><dt>上一圈 <i>LAST</i></dt><dd id="tLast">--:--.---</dd></div>
+          <div class="tl-row"><dt>当前圈 <i>NOW</i></dt><dd id="tCurrent">--:--.---</dd></div>
+          <div class="tl-row"><dt>与前车 <i>AHEAD</i></dt><dd id="tGapAhead">--</dd></div>
+          <div class="tl-row"><dt>距领跑 <i>LEADER</i></dt><dd id="tGapLeader">--</dd></div>
+        </dl>
+
+        <div class="lap-progress" id="lapProgressBox" hidden>
+          <div class="lp-head"><span>赛程进度 · RACE DISTANCE</span><span id="lapProgressText">--</span></div>
+          <div class="lp-bar" aria-hidden="true"><i id="lapProgressFill"></i></div>
+        </div>
+        <div class="wait-strip" id="timingWait">
+          <span class="wait-signal" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span id="timingWaitText">等待遥测 · 在 F1 25 开启 UDP 遥测输出后自动接入</span>
+        </div>
+      </section>
+
+      <section class="panel driver-panel" id="driverCard" data-live="false">
+        <span class="team-bar" aria-hidden="true"></span>
+        <div class="driver-num"><small>CAR</small><b id="dNumber">--</b></div>
+        <div class="driver-info">
+          <b id="dName">等待车手</b>
+          <span id="dTeam">--</span>
+        </div>
+        <span class="driver-tag">DRIVER</span>
+      </section>
+
+      <section class="panel link-panel">
+        <header class="panel-head panel-head--tight">
+          <div>
+            <span class="eyebrow">UDP LINK</span>
+            <h2>遥测链路</h2>
+          </div>
+          <span class="link-pill" id="linkStateTag" data-state="idle">未监听</span>
+        </header>
+        <div class="link-host"><b id="linkHost">127.0.0.1:20777</b><span id="linkHostSub">本机回环 · 仅被动接收</span></div>
+        <div class="link-stats">
+          <div><span>包速率</span><b id="cHz">--</b></div>
+          <div><span>已接收</span><b id="cReceived">0</b></div>
+          <div><span>无效包</span><b id="cInvalid">0</b></div>
+          <div><span>最近包</span><b id="cAge">--</b></div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- ── CENTER · RACE RADIO ── -->
+    <section class="radio-col" aria-label="工程师无线电">
+      <header class="radio-head">
+        <div class="radio-id">
+          <span class="eyebrow">CH 01 · RACE RADIO</span>
+          <div class="radio-title-row">
+            <h1>工程师频道</h1>
+            <div class="wave" id="wave" data-mode="idle" aria-hidden="true"></div>
+          </div>
+        </div>
+        <div class="radio-tools">
+          <span class="state-pill" id="radioState" data-state="idle"><i class="tdot" aria-hidden="true"></i><span id="radioStateLabel">待命</span></span>
+          <button class="mode-tag" id="micModeTag" type="button" title="点击打开语音与收音设置">按键说话</button>
+          <button class="btn btn--stop" id="cancelSpeechBtn" type="button" hidden title="立即停止当前播报并取消过时回答">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/></svg>
+            <span>停止播报</span>
+          </button>
+        </div>
+        <div class="gear-seg" id="gearSeg" role="group" aria-label="回答档位">
+          <span class="gear-seg-k">档位</span>
+          <button type="button" data-gear="concise" aria-pressed="false">精简</button>
+          <button type="button" data-gear="standard" aria-pressed="true" class="is-active">标准</button>
+          <button type="button" data-gear="detailed" aria-pressed="false">详尽</button>
+        </div>
+      </header>
+
+      <div class="radio-warning" id="radioWarning" role="status" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 20h18.4L12 4Z"/><path d="M12 10v4.5M12 17.2v.3"/></svg>
+        <span id="radioWarningText"></span>
+      </div>
+
+      <!-- the warm-white engineer's timing sheet -->
+      <div class="sheet">
+        <div class="sheet-head">
+          <span class="sheet-title"><i class="sheet-mark" aria-hidden="true"></i>RACE RADIO TRANSCRIPT <em>通话记录</em></span>
+          <span class="sheet-meta"><span class="sheet-count" id="sheetMsgCount">0</span> 条 · 本地记录</span>
+        </div>
+        <div class="log" id="messageLog" role="log" aria-live="polite" aria-relevant="additions text" tabindex="0" aria-label="工程师通话记录">
+          <div class="log-empty" id="logEmpty">
+            <div class="le-glyph" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13a8 8 0 0 1 16 0"/><rect x="3" y="12" width="4" height="7" rx="1.6"/><rect x="17" y="12" width="4" height="7" rx="1.6"/><path d="M19 19a4 4 0 0 1-4 3.2h-2"/></svg>
+            </div>
+            <span class="le-kicker">RACE ENGINEER ON STANDBY</span>
+            <h3>工程师频道待命</h3>
+            <p>遥测接入后，GRIDMIND 会主动播报关键赛况并给出策略建议；你也可以随时按住说话或直接提问。</p>
+            <div class="le-tips" aria-hidden="true">
+              <span class="le-tip"><kbd id="lePttKey">F9</kbd> 按住说话</span>
+              <span class="le-tip">或直接输入问题</span>
+            </div>
+            <p class="le-offline" id="logEmptyOffline" hidden>本地服务尚未连接，正在自动重连…</p>
+          </div>
+          <div class="log-list" id="msgList"></div>
+          <div class="typing" id="typingIndicator" hidden>
+            <div class="msg-avatar msg-avatar--eng" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13a8 8 0 0 1 16 0"/><rect x="3" y="12" width="4" height="7" rx="1.6"/><rect x="17" y="12" width="4" height="7" rx="1.6"/><path d="M19 19a4 4 0 0 1-4 3.2h-2"/></svg>
+            </div>
+            <div class="typing-bubble"><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>工程师正在研判…</span></div>
+          </div>
+        </div>
+        <button class="jump-latest" id="jumpLatest" type="button" hidden>↓ 回到最新</button>
+      </div>
+
+      <section class="suggestions" aria-label="策略建议">
+        <header class="sub-head">
+          <span class="eyebrow">STRATEGY CALLS</span>
+          <span class="sub-title">策略建议</span>
+          <span class="sub-count" id="suggestionCount">0</span>
+          <span class="sub-hint">点击卡片转为追问</span>
+        </header>
+        <div class="suggestion-track" id="suggestionTrack"></div>
+      </section>
+
+      <form class="dock" id="chatForm" autocomplete="off">
+        <div class="dock-input">
+          <label class="sr-only" for="chatInput">向工程师提问</label>
+          <textarea id="chatInput" rows="1" maxlength="2000" placeholder="向工程师提问…" title="Enter 发送 · Shift+Enter 换行"></textarea>
+          <span class="dock-hint">ENTER 发送 · SHIFT+ENTER 换行</span>
+        </div>
+        <button class="send-btn" id="sendBtn" type="submit" title="发送问题">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M12.5 6l6 6-6 6"/></svg>
+          <span>发送</span>
+        </button>
+        <div class="ptt" id="pttBtn" role="button" tabindex="0" aria-label="按住说话，松开交给工程师">
+          <span class="ptt-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"/></svg>
+          </span>
+          <span class="ptt-copy">
+            <b id="pttLabel">按住说话</b>
+            <small><span>松开交给工程师</span> · <kbd id="pttKeyHint">F9</kbd></small>
+          </span>
+        </div>
+      </form>
+    </section>
+
+    <!-- ── RIGHT · TELEMETRY & RACE CONTROL ── -->
+    <aside class="rail rail--telemetry" aria-label="车辆遥测与赛会事件">
+      <section class="panel telemetry-panel" id="telemetryPanel">
+        <header class="panel-head">
+          <div>
+            <span class="eyebrow">CAR TELEMETRY</span>
+            <h2>车辆遥测</h2>
+          </div>
+          <span class="live-tag" id="telemetryLiveTag" data-state="idle"><i class="tdot" aria-hidden="true"></i><span id="telemetryLiveText">NO SIGNAL</span></span>
+        </header>
+
+        <div class="speed-block">
+          <div class="speed-main">
+            <span class="speed-num" id="tSpeed">--</span>
+            <span class="speed-meta"><span class="speed-unit">KM/H</span><span class="pit-tag" id="tPit" hidden>PIT · 进站</span></span>
+          </div>
+          <div class="gear-box" title="当前挡位"><span class="gear-k">GEAR</span><b id="tGear">--</b></div>
+        </div>
+
+        <div class="rpm-block">
+          <div class="rpm-top">
+            <span class="lbl">转速 <i>RPM</i></span>
+            <span class="rpm-val" id="tRpm">--</span>
+          </div>
+          <div class="rpm-bar" id="rpmBar" aria-hidden="true"></div>
+          <div class="rpm-scale" aria-hidden="true"><span>0</span><span>3</span><span>6</span><span>9</span><span>12</span><span>15k</span></div>
+        </div>
+
+        <div class="input-block">
+          <div class="input-row">
+            <span class="lbl">油门 <i>THR</i></span>
+            <div class="bar"><i class="bar-fill bar-fill--thr" id="thrBar"></i></div>
+            <span class="bar-val" id="thrVal">--%</span>
+          </div>
+          <div class="input-row">
+            <span class="lbl">刹车 <i>BRK</i></span>
+            <div class="bar"><i class="bar-fill bar-fill--brk" id="brkBar"></i></div>
+            <span class="bar-val" id="brkVal">--%</span>
+          </div>
+          <div class="input-row">
+            <span class="lbl">转向 <i>STR</i></span>
+            <div class="steer"><i id="steerBar"></i></div>
+            <span class="bar-val" id="steerVal">--</span>
+          </div>
+        </div>
+
+        <div class="aux-block">
+          <div class="aux-item">
+            <span class="lbl">ERS 储能</span>
+            <div class="aux-val"><b id="tErs">--</b><small id="tErsMode">--</small></div>
+            <div class="mini-gauge"><i id="ersBar"></i></div>
+          </div>
+          <div class="aux-item">
+            <span class="lbl">燃油 <i>FUEL</i></span>
+            <div class="aux-val"><b id="tFuel">--</b></div>
+            <small id="tFuelLaps">-- 圈余量</small>
+          </div>
+          <div class="aux-item">
+            <span class="lbl">DRS</span>
+            <div class="aux-val"><span class="drs" id="tDrs">--</span></div>
+          </div>
+        </div>
+
+        <div class="tyre-block">
+          <div class="tyre-head">
+            <span class="lbl">轮胎 <i>TYRES</i></span>
+            <span class="compound" id="tTyre" data-comp="none">--</span>
+            <span class="tyre-age" id="tTyreAge">--</span>
+          </div>
+          <div class="tyre-body">
+            <div class="car-diagram" id="tyreCar" data-comp="none" title="当前遥测只提供四轮综合值，四个轮胎块显示同一汇总数据" aria-hidden="true">
+              <span class="car-body"></span>
+              <span class="tyre tyre--fl"><b>FL</b><em id="tyFl">--</em></span>
+              <span class="tyre tyre--fr"><b>FR</b><em id="tyFr">--</em></span>
+              <span class="tyre tyre--rl"><b>RL</b><em id="tyRl">--</em></span>
+              <span class="tyre tyre--rr"><b>RR</b><em id="tyRr">--</em></span>
+            </div>
+            <div class="tyre-stats">
+              <div class="ts-row"><span class="lbl">磨损 <i>WEAR</i></span><b id="tWear">--</b></div>
+              <div class="bar bar--thin"><i id="wearBar"></i></div>
+              <div class="ts-row"><span class="lbl">胎温 <i>TEMP</i></span><b id="tTyreTemp">--</b></div>
+              <small class="note">四轮综合值 · 非单轮独立数据</small>
+            </div>
+          </div>
+        </div>
+
+        <div class="cond-grid">
+          <div><span class="lbl">天气</span><b id="tWeather">--</b></div>
+          <div><span class="lbl">赛道温度</span><b id="tTrackTemp">--</b></div>
+          <div><span class="lbl">气温</span><b id="tAirTemp">--</b></div>
+          <div><span class="lbl">降雨</span><b id="tRain">--</b></div>
+          <div><span class="lbl">赛会旗语</span><b id="tFlags">--</b></div>
+          <div><span class="lbl">罚时 / 警告</span><b id="tPenalty">--</b></div>
+        </div>
+      </section>
+
+      <section class="panel events-panel">
+        <header class="panel-head">
+          <div>
+            <span class="eyebrow">RACE CONTROL FEED</span>
+            <h2>赛会事件</h2>
+          </div>
+          <span class="ev-count" id="eventCount" title="事件数量">0</span>
+        </header>
+        <ol class="event-list" id="eventList" aria-live="polite"></ol>
+        <div class="panel-empty" id="eventEmpty">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4v17M5 5h11l-2.4 4L16 13H5"/></svg>
+          <span>赛道平静 · 赛会事件将在这里出现</span>
+        </div>
+      </section>
+    </aside>
+  </main>
+</div>
+
+<!-- ══════════ COMPACT HUD / OVERLAY ══════════ -->
+<section class="hud-deck" id="hudDeck" aria-label="紧凑 HUD 悬浮模式" hidden>
+  <header class="hud-top">
+    <div class="brand brand--hud">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 36 36"><rect x="1" y="1" width="34" height="34" rx="7" fill="#FF5A1F"/><path d="M25.8 12.3A10 10 0 1 0 28.4 20.2v-2.4h-8.6" fill="none" stroke="#111516" stroke-width="3.7" stroke-linecap="square"/><rect x="21" y="16.1" width="10.5" height="2.9" fill="#111516"/><circle cx="29.6" cy="7.6" r="2.2" fill="#BDF03A"/></svg>
+      </span>
+      <span class="brand-text"><span class="brand-name">GRIDMIND</span><span class="brand-tag">HUD · 紧凑悬浮模式</span></span>
+    </div>
+    <div class="hud-top-right">
+      <span class="hud-chip" id="hudLinkChip" data-state="warn"><i class="tdot" aria-hidden="true"></i><span id="hudLinkText">重连中</span></span>
+      <span class="hud-chip" id="hudUdpChip" data-state="idle"><i class="tdot" aria-hidden="true"></i><span id="hudUdpText">等待遥测</span></span>
+      <button class="hud-btn" id="hudSettingsBtn" type="button">设置</button>
+      <button class="hud-btn hud-btn--accent" id="hudExitBtn" type="button" title="退出 HUD，返回完整赛控台">展开主控台</button>
+    </div>
+  </header>
+
+  <div class="hud-main">
+    <div class="hud-telemetry">
+      <div class="hud-speed"><b id="hudSpeed">--</b><span>KM/H</span></div>
+      <div class="hud-gear"><small>挡位</small><b id="hudGear">--</b></div>
+      <div class="hud-facts">
+        <div><small>圈数</small><b id="hudLap">--/--</b></div>
+        <div><small>名次</small><b id="hudPos">P--</b></div>
+        <div><small>轮胎</small><b id="hudTyre">--</b></div>
+        <div><small>旗语</small><b id="hudFlags">--</b></div>
+      </div>
+    </div>
+
+    <div class="hud-radio">
+      <div class="hud-radio-head">
+        <span class="state-pill" id="hudRadioState" data-state="idle"><i class="tdot" aria-hidden="true"></i><span id="hudRadioStateLabel">待命</span></span>
+        <div class="wave wave--hud" id="hudWave" data-mode="idle" aria-hidden="true"></div>
+        <span class="hud-session" id="hudSession">等待遥测</span>
+        <button class="hud-gear-btn" id="hudGearBtn" type="button" title="点击切换回答档位"><span>档位</span><b id="hudGearTag">标准</b></button>
+      </div>
+      <div class="hud-transcript" id="hudTranscript" aria-live="polite"></div>
+    </div>
+
+    <div class="hud-actions">
+      <div class="hud-ptt ptt" id="hudPtt" role="button" tabindex="0" aria-label="按住说话，松开交给工程师">
+        <span class="ptt-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"/></svg>
+        </span>
+        <span class="ptt-copy"><b id="hudPttLabel">按住说话</b><small>松开交给工程师 · <kbd id="hudPttKey">F9</kbd></small></span>
+      </div>
+      <button class="hud-stop" id="hudStopBtn" type="button" hidden>停止播报</button>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════ SETTINGS DRAWER ══════════ -->
+<div class="modal-root" id="settingsModal" hidden>
+  <div class="modal-backdrop" data-close="settings"></div>
+  <section class="settings-drawer" id="settingsDrawer" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <header class="drawer-head">
+      <div class="drawer-title">
+        <span class="eyebrow">SYSTEM CONFIGURATION</span>
+        <h2 id="settingsTitle">工程配置台</h2>
+      </div>
+      <div class="drawer-head-right">
+        <span class="save-state" id="saveState" data-dirty="false"><i class="tdot" aria-hidden="true"></i><span id="saveStateText">所有更改已保存</span></span>
+        <button class="icon-btn" id="settingsClose" type="button" aria-label="关闭设置" title="关闭（Esc）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="drawer-body">
+      <nav class="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="设置分类">
+        <button class="stab is-active" type="button" role="tab" id="tabBtn-ai" data-tab="ai" aria-selected="true" aria-controls="tabPanel-ai" tabindex="0">
+          <span class="stab-no">01</span><span class="stab-txt"><b>AI 模型</b><small>接口 · 生成参数 · 连通测试</small></span>
+        </button>
+        <button class="stab" type="button" role="tab" id="tabBtn-voice" data-tab="voice" aria-selected="false" aria-controls="tabPanel-voice" tabindex="-1">
+          <span class="stab-no">02</span><span class="stab-txt"><b>语音与收音</b><small>麦克风 · PTT · TTS · ASR</small></span>
+        </button>
+        <button class="stab" type="button" role="tab" id="tabBtn-strategy" data-tab="strategy" aria-selected="false" aria-controls="tabPanel-strategy" tabindex="-1">
+          <span class="stab-no">03</span><span class="stab-txt"><b>策略与提醒</b><small>回答档位 · 主动发言</small></span>
+        </button>
+        <button class="stab" type="button" role="tab" id="tabBtn-telemetry" data-tab="telemetry" aria-selected="false" aria-controls="tabPanel-telemetry" tabindex="-1">
+          <span class="stab-no">04</span><span class="stab-txt"><b>遥测</b><small>UDP · 模拟数据 · 诊断</small></span>
+        </button>
+        <button class="stab" type="button" role="tab" id="tabBtn-prompt" data-tab="prompt" aria-selected="false" aria-controls="tabPanel-prompt" tabindex="-1">
+          <span class="stab-no">05</span><span class="stab-txt"><b>提示词</b><small>工程师人格与边界</small></span>
+        </button>
+        <button class="stab" type="button" role="tab" id="tabBtn-about" data-tab="about" aria-selected="false" aria-controls="tabPanel-about" tabindex="-1">
+          <span class="stab-no">06</span><span class="stab-txt"><b>关于</b><small>版本 · 能力 · 退出</small></span>
+        </button>
+        <div class="tabs-foot"><span>GRIDMIND</span><small>配置仅保存在本机</small></div>
+      </nav>
+
+      <form class="settings-form" id="settingsForm" novalidate autocomplete="off">
+        <div class="tab-panels" id="tabPanels">
+
+          <!-- ── 01 AI 模型 ── -->
+          <section class="tab-panel is-active" id="tabPanel-ai" role="tabpanel" aria-labelledby="tabBtn-ai" data-panel="ai">
+            <div class="tp-head">
+              <h3>大模型接口</h3>
+              <p>接入你自行提供凭据的 OpenAI 兼容 Chat Completions 服务。GRIDMIND 负责压缩赛况与组织上下文，模型负责判断与表达。</p>
+            </div>
+
+            <div class="hub-vision-warning" role="note" aria-label="识图视觉模型提示">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 20h18.4L12 4Z"/><path d="M12 10v4.5M12 17.2v.3"/></svg>
+              <div>
+                <span class="hub-vw-title">识图需要多模态视觉模型，不能只靠文字模型</span>
+                <span class="hub-vw-line">车手生涯的截图识别会在<b>独立于实时对话</b>的请求中发送图片。若当前模型不支持图像输入，识图会失败，但文字对话、实时遥测与语音功能不受影响。</span>
+                <span class="hub-vw-line">请在 <a href="/career">车手生涯档案 → 页面设置</a> 中单独填写视觉模型（留空则沿用此处主模型 <code>llm_model</code>）；它与主模型共用 Base URL 与 API Key。图片会发送到该 API 并消耗额度。</span>
+              </div>
+            </div>
+
+            <div class="status-banner" id="aiStatusBanner" data-state="idle">
+              <i class="tdot" aria-hidden="true"></i>
+              <div>
+                <div class="sb-title" id="aiStatusTitle">AI 未就绪</div>
+                <div class="sb-meta" id="aiStatusMeta">填写接口与凭据后，可在下方测试连通性。</div>
+              </div>
+            </div>
+
+            <div class="fset">
+              <div class="fset-title">接口配置 <small>ENDPOINT</small></div>
+              <div class="form-grid">
+                <div class="field field--full" data-field-wrap="llm_base_url">
+                  <label class="field-label" for="f_llm_base_url"><span>Base URL</span><small>OpenAI 兼容根地址</small></label>
+                  <input class="input" id="f_llm_base_url" name="llm_base_url" type="url" data-field="llm_base_url" maxlength="240" placeholder="https://api.example.com/v1" spellcheck="false" autocapitalize="off" required>
+                  <span class="field-hint">填服务商给出的根地址，不要手写 <b>/chat/completions</b>；DeepSeek 官方填 <b>https://api.deepseek.com</b>，多数其他兼容服务以 <b>/v1</b> 结尾。</span>
+                </div>
+                <div class="field" data-field-wrap="llm_model">
+                  <label class="field-label" for="f_llm_model"><span>模型名称</span><small>Model ID</small></label>
+                  <input class="input" id="f_llm_model" name="llm_model" type="text" data-field="llm_model" maxlength="120" placeholder="由服务商提供的模型 ID" spellcheck="false" autocapitalize="off" required>
+                </div>
+                <div class="field" data-field-wrap="llm_api_key">
+                  <label class="field-label" for="f_llm_api_key"><span>API Key</span><span class="key-state" id="llmKeyState" data-state="empty">未配置</span></label>
+                  <input class="input" id="f_llm_api_key" name="llm_api_key" type="password" data-field="llm_api_key" data-secret="1" maxlength="512" placeholder="输入 API Key" autocomplete="new-password" spellcheck="false" autocapitalize="off">
+                  <span class="field-hint">密钥只写入本机配置、不会回显；<b>留空保存表示不修改</b>已保存的 Key。</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="fset">
+              <div class="fset-title">生成参数 <small>GENERATION</small></div>
+              <div class="form-grid">
+                <div class="field field--full" data-field-wrap="thinking_mode">
+                  <label class="field-label" for="f_thinking_mode"><span>模型思考档位</span><small>DeepSeek V4.1 Flash 等支持思考控制的模型</small></label>
+                  <select class="input select" id="f_thinking_mode" name="thinking_mode" data-field="thinking_mode">
+                    <option value="auto">自动 · DeepSeek 官方关闭思考，其他接口不传</option>
+                    <option value="off">关闭思考 · 最低延迟与费用（thinking disabled）</option>
+                    <option value="low">低档思考 · reasoning_effort = low</option>
+                    <option value="high">高档思考 · reasoning_effort = high（官方默认）</option>
+                    <option value="max">最高档思考 · reasoning_effort = max（最慢、最耗）</option>
+                  </select>
+                  <span class="field-hint"><b>自动</b>只给 DeepSeek 官方域名（<code>api.deepseek.com</code>）显式关闭思考，其他服务不附加专属字段；手动选档位会发送 <code>thinking</code> / <code>reasoning_effort</code>，非 DeepSeek 兼容服务可能忽略或报错。开启思考时温度参数会被官方忽略；实时对话、连接测试与截图识图共用这一档位。高档/最高档会增加首答延迟和 token 消耗，熟练驾驶时建议保持关闭或低档。</span>
+                </div>
+                <div class="field field--full" data-field-wrap="llm_temperature">
+                  <label class="field-label" for="f_llm_temperature"><span>温度 Temperature</span><output class="range-out" id="llm_temperature_out" for="f_llm_temperature">0.35</output></label>
+                  <input class="range" id="f_llm_temperature" name="llm_temperature" type="range" data-field="llm_temperature" data-kind="range" data-format="temp" min="0" max="2" step="0.05" value="0.35">
+                  <span class="field-hint">越低越稳定、越可复现；策略判断建议保持在 <b>0.2 – 0.6</b>。</span>
+                </div>
+                <div class="field" data-field-wrap="llm_max_tokens">
+                  <label class="field-label" for="f_llm_max_tokens"><span>最大输出 Tokens</span><small>64 – 2048</small></label>
+                  <input class="input" id="f_llm_max_tokens" name="llm_max_tokens" type="number" data-field="llm_max_tokens" data-kind="int" inputmode="numeric" min="64" max="2048" step="1" required>
+                  <span class="field-hint">回答长度上限；主动档位会在此基础上再收紧。</span>
+                </div>
+                <div class="field" data-field-wrap="llm_timeout_s">
+                  <label class="field-label" for="f_llm_timeout_s"><span>请求超时（秒）</span><small>5 – 120</small></label>
+                  <input class="input" id="f_llm_timeout_s" name="llm_timeout_s" type="number" data-field="llm_timeout_s" data-kind="float" inputmode="decimal" min="5" max="120" step="1" required>
+                  <span class="field-hint">超过该时长仍无响应则中断本次请求，不阻塞后续追问。</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="fset">
+              <div class="fset-title">连通性自检 <small>DIAGNOSTICS</small></div>
+              <div class="test-bar">
+                <button class="btn btn--test" id="testApiBtn" type="button">测试模型连通性</button>
+                <span class="test-status" id="testApiStatus" role="status">尚未测试</span>
+              </div>
+              <p class="field-hint">将使用<strong>已保存</strong>的 Base URL、模型与 Key 发出一次极短的测试请求；修改后请先保存设置。测试不会影响正在进行的对话。</p>
+            </div>
+          </section>
+
+          <!-- ── 02 语音与收音 ── -->
+          <section class="tab-panel" id="tabPanel-voice" role="tabpanel" aria-labelledby="tabBtn-voice" data-panel="voice" hidden>
+            <div class="tp-head">
+              <h3>无线电与语音</h3>
+              <p>默认“按键说话、本地识别、本地播报”。按下绑定键立即播放队内无线电提示音并优先拾取你的声音，松开后识别并提交。</p>
+            </div>
+
+            <div class="diag-row" aria-label="语音能力诊断">
+              <span class="diag-badge" id="diagMic" data-state="idle"><i class="tdot" aria-hidden="true"></i><span>麦克风 · 检测中</span></span>
+              <span class="diag-badge" id="diagAsr" data-state="idle"><i class="tdot" aria-hidden="true"></i><span>ASR · 检测中</span></span>
+              <span class="diag-badge" id="diagTts" data-state="idle"><i class="tdot" aria-hidden="true"></i><span>TTS · 检测中</span></span>
+            </div>
+            <p class="inline-alert" id="micErrorNote" hidden></p>
+
+            <div class="fset">
+              <div class="fset-title">交互模式 <small>MIC MODE &amp; PTT</small></div>
+              <div class="seg" id="micSeg" role="group" aria-label="麦克风工作模式">
+                <button class="seg-opt is-active" type="button" data-micmode="push_to_talk" aria-pressed="true">
+                  <b>按键说话</b><small>按住绑定键拾音，松开即提交（默认）</small>
+                </button>
+                <button class="seg-opt" type="button" data-micmode="always_on" aria-pressed="false">
+                  <b>常开拾音</b><small>自动检测你开始说话并打断播报</small>
+                </button>
+              </div>
+              <p class="field-hint" id="micModeHint">按键说话下，只有按住按键时才会采集并识别；绑定键由后端全局捕获，无需让窗口保持焦点。</p>
+
+              <div class="field">
+                <span class="field-label"><span>说话按键 PTT</span><small>支持字母、数字、F1–F24 与常用功能键</small></span>
+                <button class="keycap-capture" id="pttCaptureBtn" type="button" title="点击后按下新的按键">
+                  <kbd id="pttKeyCap">F9</kbd>
+                  <span id="pttCaptureHint">点击后按下新按键 · 立即保存</span>
+                </button>
+                <span class="field-hint">点击上方按键帽再按下新键；按 <b>Esc</b> 取消捕获。避免使用单按 Ctrl / Alt / Shift，以免影响系统快捷键。</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="f_ptt_gamepad_button"><span>手柄 PTT 按键</span><small>可选 · 直接读取游戏内 UDP 按键遥测</small></label>
+                <select class="input select" id="f_ptt_gamepad_button" name="ptt_gamepad_button" data-field="ptt_gamepad_button">
+                  <option value="">不绑定手柄</option>
+                  <option value="A">✕ / Cross / A</option>
+                  <option value="B">○ / Circle / B</option>
+                  <option value="X">□ / Square / X</option>
+                  <option value="Y">△ / Triangle / Y</option>
+                  <option value="LB">L1 / LB 左肩键</option>
+                  <option value="RB">R1 / RB 右肩键</option>
+                  <option value="LT">L2 / LT 左扳机</option>
+                  <option value="RT">R2 / RT 右扳机</option>
+                  <option value="Back">Create / Share / Back</option>
+                  <option value="Start">Options / Start</option>
+                  <option value="LS">L3 / 左摇杆按下</option>
+                  <option value="RS">R3 / 右摇杆按下</option>
+                  <option value="DPadUp">方向键上</option>
+                  <option value="DPadDown">方向键下</option>
+                  <option value="DPadLeft">方向键左</option>
+                  <option value="DPadRight">方向键右</option>
+                </select>
+                <span class="field-hint">不再轮询 XInput，也不需要 Steam Input：应用只读取 F1 25 通过 UDP Event <code>BUTN</code> 上报的游戏内手柄按键位。选一个按键后，与键盘 PTT <b>任选其一按住说话</b>；DualSense 等手柄使用游戏自身原生识别即可（遥测开启 format 2025）。若 Xbox/Steam 布局不同，按游戏看到的符号选：✕ Cross=A、○ Circle=B、□ Square=X、△ Triangle=Y。</span>
+              </div>
+            </div>
+
+            <div class="fset">
+              <div class="fset-title">音频设备 <small>DEVICES</small></div>
+              <div class="form-grid">
+                <div class="field">
+                  <label class="field-label" for="inputDeviceSelect"><span>输入设备 · 麦克风</span></label>
+                  <select class="input select" id="inputDeviceSelect" data-field="input_device">
+                    <option value="">系统默认输入设备</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="outputDeviceSelect"><span>输出设备 · 扬声器 / 耳机</span></label>
+                  <select class="input select" id="outputDeviceSelect" data-field="output_device">
+                    <option value="">系统默认输出设备</option>
+                  </select>
+                </div>
+              </div>
+              <p class="field-hint">设备列表由后端枚举；建议使用耳机以降低回声。未检测到麦克风时仍可使用文字提问。</p>
+            </div>
+
+            <div class="fset">
+              <div class="fset-title">语音播报 <small>TEXT-TO-SPEECH</small></div>
+              <label class="switch-row"><span><b>启用语音播报</b><small>工程师回答以文字显示，同时合成语音</small></span><span class="switch"><input type="checkbox" data-field="tts_enabled"><span class="switch-ui" aria-hidden="true"></span></span></label>
+              <div class="form-grid">
+                <div class="field">
+                  <label class="field-label" for="f_tts_engine"><span>合成引擎</span><small>本机优先</small></label>
+                  <input class="input" id="f_tts_engine" name="tts_engine" type="text" data-field="tts_engine" list="ttsEngineList" maxlength="40" placeholder="piper" spellcheck="false" autocapitalize="off">
+                  <datalist id="ttsEngineList"><option value="piper"></option><option value="sapi"></option><option value="auto"></option></datalist>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="f_tts_rate"><span>语速</span><output class="range-out" id="tts_rate_out" for="f_tts_rate">1.00×</output></label>
+                  <input class="range" id="f_tts_rate" name="tts_rate" type="range" data-field="tts_rate" data-kind="range" data-format="rate" min="0.6" max="1.8" step="0.05" value="1">
+                </div>
+                <div class="field field--full">
+                  <label class="field-label" for="f_tts_volume"><span>播报音量</span><output class="range-out" id="tts_volume_out" for="f_tts_volume">90%</output></label>
+                  <input class="range" id="f_tts_volume" name="tts_volume" type="range" data-field="tts_volume" data-kind="range" data-format="pct" min="0" max="1" step="0.01" value="0.9">
+                </div>
+              </div>
+              <div class="test-bar">
+                <button class="btn btn--test" id="testTtsBtn" type="button">试听语音合成</button>
+                <span class="test-status" id="testTtsStatus" role="status">尚未测试</span>
+              </div>
+            </div>
+
+            <div class="fset">
+              <div class="fset-title">队内无线电提示音 <small>RADIO CHIME</small></div>
+              <label class="switch-row"><span><b>按下 PTT 时播放开启提示音</b><small>原创合成短促无线电音效，不冒充官方原版录音</small></span><span class="switch"><input type="checkbox" data-field="radio_chime_enabled"><span class="switch-ui" aria-hidden="true"></span></span></label>
+              <div class="field" data-field-wrap="radio_chime_volume">
+                <label class="field-label" for="f_radio_chime_volume"><span>提示音音量</span><output class="range-out" id="radio_chime_volume_out" for="f_radio_chime_volume">72%</output></label>
+                <input class="range" id="f_radio_chime_volume" name="radio_chime_volume" type="range" data-field="radio_chime_volume" data-kind="range" data-format="pct" min="0" max="1" step="0.01" value="0.72">
+              </div>
+              <div class="test-bar">
+                <button class="btn btn--test" id="testChimeBtn" type="button">试听提示音</button>
+                <span class="test-status" id="testChimeStatus" role="status">使用已保存的音量设置播放</span>
+              </div>
+            </div>
+
+            <div class="fset">
+              <div class="fset-title">语音识别 <small>SPEECH-TO-TEXT</small></div>
+              <div class="form-grid">
+                <div class="field field--full">
+                  <label class="field-label" for="f_asr_model"><span>本地识别模型</span><small>模型目录或名称</small></label>
+                  <input class="input" id="f_asr_model" name="asr_model" type="text" data-field="asr_model" maxlength="240" placeholder="本地 Whisper 模型目录 / 名称" spellcheck="false" autocapitalize="off">
+                </div>
+                <div class="field">
+                  <label class="field-label" for="f_asr_language"><span>识别语言</span><small>如 zh / auto</small></label>
+                  <input class="input" id="f_asr_language" name="asr_language" type="text" data-field="asr_language" list="asrLanguageList" maxlength="16" placeholder="zh" spellcheck="false" autocapitalize="off">
+                  <datalist id="asrLanguageList"><option value="zh"></option><option value="auto"></option><option value="en"></option></datalist>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="f_asr_compute_type"><span>计算精度</span><small>faster-whisper</small></label>
+                  <input class="input" id="f_asr_compute_type" name="asr_compute_type" type="text" data-field="asr_compute_type" list="asrComputeList" maxlength="32" placeholder="int8" spellcheck="false" autocapitalize="off">
+                  <datalist id="asrComputeList"><option value="int8"></option><option value="int8_float16"></option><option value="float16"></option><option value="float32"></option></datalist>
+                </div>
+              </div>
+
+              <label class="switch-row"><span><b>云端语音识别备份</b><small>默认关闭；仅在本地 ASR 不可用或手动启用时使用</small></span><span class="switch"><input type="checkbox" data-field="cloud_asr_enabled"><span class="switch-ui" aria-hidden="true"></span></span></label>
+              <div class="cloud-warning" id="cloudWarning" hidden>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 20h18.4L12 4Z"/><path d="M12 10v4.5M12 17.2v.3"/></svg>
+                <span>启用后，你的语音音频将被发送至下方配置的云端识别服务；请确认你信任该服务并接受其隐私条款。原始录音默认不保存到磁盘。</span>
+              </div>
+              <div class="cloud-fields is-dim" id="cloudFields">
+                <div class="field field--full">
+                  <label class="field-label" for="f_cloud_asr_base_url"><span>云端 ASR Base URL</span></label>
+                  <input class="input" id="f_cloud_asr_base_url" name="cloud_asr_base_url" type="url" data-field="cloud_asr_base_url" maxlength="240" placeholder="https://api.example.com/v1" spellcheck="false" autocapitalize="off">
+                </div>
+                <div class="field">
+                  <label class="field-label" for="f_cloud_asr_model"><span>云端 ASR 模型</span></label>
+                  <input class="input" id="f_cloud_asr_model" name="cloud_asr_model" type="text" data-field="cloud_asr_model" maxlength="120" placeholder="语音识别模型 ID" spellcheck="false" autocapitalize="off">
+                </div>
+                <div class="field">
+                  <label class="field-label" for="f_cloud_asr_api_key"><span>云端 ASR Key</span><span class="key-state" id="cloudKeyState" data-state="empty">未配置</span></label>
+                  <input class="input" id="f_cloud_asr_api_key" name="cloud_asr_api_key" type="password" data-field="cloud_asr_api_key" data-secret="1" maxlength="512" placeholder="输入云端识别 Key" autocomplete="new-password" spellcheck="false" autocapitalize="off">
+                </div>
+              </div>
+              <p class="field-hint">本地 ASR / TTS 模型首次加载可能较慢；若缺少模型文件或依赖，应用会明确提示原因并保持文字对话可用。</p>
+            </div>
+          </section>
+
+          <!-- ── 03 策略与提醒 ── -->
+          <section class="tab-panel" id="tabPanel-strategy" role="tabpanel" aria-labelledby="tabBtn-strategy" data-panel="strategy" hidden>
+            <div class="tp-head">
+              <h3>回答档位与主动提醒</h3>
+              <p>档位同时调节“主动发言频率”和“回答深度”。直接提问在任何档位都会被回答；真正紧急的安全、规则与车辆故障提醒不会被低档位吞没。</p>
+            </div>
+
+            <div class="fset">
+              <div class="fset-title">回答档位 <small>RESPONSE GEAR</small></div>
+              <div class="gear-cards" role="radiogroup" aria-label="回答档位">
+                <label class="gear-card">
+                  <input type="radio" name="gear" data-field="gear" value="concise">
+                  <span class="gear-card-ui">
+                    <span class="gear-card-top"><span class="gear-card-name">精简</span><span class="gear-card-en">CONCISE</span></span>
+                    <span class="gear-card-desc">只答直接提问与高优先级事件；短、快、先给结论，不做扩展分析。</span>
+                    <span class="gear-card-spec">冷却约 30s · 主动 ≤ 2 次/分</span>
+                  </span>
+                </label>
+                <label class="gear-card">
+                  <input type="radio" name="gear" data-field="gear" value="standard">
+                  <span class="gear-card-ui">
+                    <span class="gear-card-top"><span class="gear-card-name">标准</span><span class="gear-card-en">STANDARD</span></span>
+                    <span class="gear-card-desc">直接提问 + 重要赛况主动建议；结论先行，给出关键依据或一条可执行建议。</span>
+                    <span class="gear-card-spec">冷却约 15s · 主动 ≤ 4 次/分</span>
+                  </span>
+                </label>
+                <label class="gear-card">
+                  <input type="radio" name="gear" data-field="gear" value="detailed">
+                  <span class="gear-card-ui">
+                    <span class="gear-card-top"><span class="gear-card-name">详尽</span><span class="gear-card-en">DEEP DIVE</span></span>
+                    <span class="gear-card-desc">更主动的趋势研判；给出备选方案、依据、风险与触发条件。</span>
+                    <span class="gear-card-spec">冷却约 8s · 主动 ≤ 7 次/分</span>
+                  </span>
+                </label>
+              </div>
+              <p class="field-hint">顶栏的档位按钮与频道标题右侧的分段开关可<b>立即切换</b>并同步后端；在此处修改后点击“保存设置”同样生效。</p>
+            </div>
+
+            <div class="fset">
+              <div class="fset-title">主动发言 <small>PROACTIVE ENGINE</small></div>
+              <label class="switch-row"><span><b>允许工程师主动发言</b><small>基于遥测事件与策略机会主动提醒；关闭后仍会回答你的直接提问</small></span><span class="switch"><input type="checkbox" data-field="proactive_enabled"><span class="switch-ui" aria-hidden="true"></span></span></label>
+              <div class="form-grid">
+                <div class="field" data-field-wrap="proactive_cooldown_s">
+                  <label class="field-label" for="f_proactive_cooldown_s"><span>主动提醒冷却（秒）</span><small>3 – 120</small></label>
+                  <input class="input" id="f_proactive_cooldown_s" name="proactive_cooldown_s" type="number" data-field="proactive_cooldown_s" data-kind="float" inputmode="decimal" min="3" max="120" step="0.5" required>
+                  <span class="field-hint">冷却期内会合并或抑制低优先级提醒，避免无线电刷屏；实际间隔还会受档位影响。</span>
+                </div>
+                <div class="field">
+                  <span class="field-label"><span>当前生效档位</span></span>
+                  <div class="static-value" id="strategyGearNow">标准</div>
+                  <span class="field-hint">以顶栏 / 后端实时状态为准。</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="fset">
+              <div class="fset-title">界面反馈 <small>FEEDBACK</small></div>
+              <label class="switch-row"><span><b>显示“正在研判”与聆听状态</b><small>在通话记录与波形区展示工程师思考、聆听、播报过程</small></span><span class="switch"><input type="checkbox" data-field="show_thinking"><span class="switch-ui" aria-hidden="true"></span></span></label>
+            </div>
+          </section>
+
+          <!-- ── 04 遥测 ── -->
+          <section class="tab-panel" id="tabPanel-telemetry" role="tabpanel" aria-labelledby="tabBtn-telemetry" data-panel="telemetry" hidden>
+            <div class="tp-head">
+              <h3>遥测接入</h3>
+              <p>GRIDMIND 只在本机被动接收 F1 25 的 UDP 遥测输出，不向游戏写入任何输入，也不修改游戏文件。</p>
+            </div>
+
+            <div class="diag-grid" aria-label="遥测链路实时诊断">
+              <div class="diag-tile"><span>UDP 监听</span><b id="connUdpState">--</b></div>
+              <div class="diag-tile"><span>实时遥测</span><b id="connTelemetryState">--</b></div>
+              <div class="diag-tile"><span>包速率</span><b id="connPacketHz">--</b></div>
+              <div class="diag-tile"><span>有效会话类型</span><b id="connSessionType">--</b></div>
+              <div class="diag-tile"><span>已接收 / 无效</span><b id="connPackets">--</b></div>
+              <div class="diag-tile"><span>最近数据包</span><b id="connLastPacket">--</b></div>
+            </div>
+
+            <div class="fset">
+              <div class="fset-title">UDP 监听地址 <small>F1 25 TELEMETRY OUTPUT</small></div>
+              <div class="form-grid">
+                <div class="field" data-field-wrap="udp_host">
+                  <label class="field-label" for="f_udp_host"><span>监听地址 Host</span><small>通常为本机回环</small></label>
+                  <input class="input" id="f_udp_host" name="udp_host" type="text" data-field="udp_host" maxlength="64" placeholder="127.0.0.1" spellcheck="false" autocapitalize="off" required>
+                </div>
+                <div class="field" data-field-wrap="udp_port">
+                  <label class="field-label" for="f_udp_port"><span>监听端口 Port</span><small>1 – 65535</small></label>
+                  <input class="input" id="f_udp_port" name="udp_port" type="number" data-field="udp_port" data-kind="int" inputmode="numeric" min="1" max="65535" step="1" placeholder="20777" required>
+                </div>
+              </div>
+              <label class="switch-row"><span><b>模拟遥测模式</b><small>使用后端生成的合成遥测进行演示与界面联调，不读取游戏 UDP</small></span><span class="switch"><input type="checkbox" data-field="simulation_mode"><span class="switch-ui" aria-hidden="true"></span></span></label>
+              <p class="field-hint">修改监听地址或端口后保存，后端会重新绑定 UDP 端口；若端口被占用或地址无效，请查看返回提示。</p>
+            </div>
+
+            <div class="fset guide-card">
+              <div class="fset-title">F1 25 内开启 UDP 遥测 <small>HOW TO</small></div>
+              <ol class="guide-steps">
+                <li><span>01</span><p>进入游戏 <b>设置 → 遥测设置</b>，将 <b>UDP 遥测输出</b> 设为开启。</p></li>
+                <li><span>02</span><p>UDP 格式选择 <b>2025</b>；IP 地址填 <b>127.0.0.1</b>，端口填 <b>20777</b>（与上方监听配置一致）。</p></li>
+                <li><span>03</span><p>UDP 发送频率建议 <b>60 Hz</b>；进入赛道或计时赛段后，左侧“赛况塔”与右侧“车辆遥测”会自动刷新。</p></li>
+              </ol>
+              <p class="field-hint">联机模式中，若其他玩家的遥测被游戏设为受限（Restricted），部分数据会被清零，界面将以 <b>--</b> 或等待状态显示，不会把未知当成真实数值。</p>
+            </div>
+          </section>
+
+          <!-- ── 05 提示词 ── -->
+          <section class="tab-panel" id="tabPanel-prompt" role="tabpanel" aria-labelledby="tabBtn-prompt" data-panel="prompt" hidden>
+            <div class="tp-head">
+              <h3>工程师系统提示词</h3>
+              <p>定义 AI 的身份、沟通语气与建议准则。遥测数据协议、只读安全边界与输出格式由后端独立注入，不受此处修改影响。</p>
+            </div>
+            <div class="fset prompt-set">
+              <div class="fset-title">SYSTEM PROMPT <small id="promptStateTag" data-state="default">默认提示词</small></div>
+              <textarea class="prompt-area" id="f_system_prompt" name="system_prompt" data-field="system_prompt" spellcheck="false" aria-label="系统提示词" placeholder="系统提示词由后端提供默认值"></textarea>
+              <div class="prompt-meta">
+                <span><b id="promptCount">0</b> 字符 · 修改后点击“保存设置”生效</span>
+                <div class="prompt-actions">
+                  <button class="btn btn--ghost btn--sm" id="promptResetBtn" type="button" title="将提示词恢复为内置默认版本">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5v5h5M5.2 10.2A8 8 0 1 1 6 16.8"/></svg>
+                    <span>恢复默认提示词</span>
+                  </button>
+                </div>
+              </div>
+              <p class="field-hint">恢复默认会立即调用后端重置接口，并替换当前编辑内容；若只想保留自己的修改，请直接点击底部“保存设置”。</p>
+            </div>
+            <div class="fset guide-card">
+              <div class="fset-title">默认提示词的设计原则 <small>PRINCIPLES</small></div>
+              <ul class="principle-list">
+                <li><b>事实与推算分开</b>：只依据遥测与上下文，不确定或数据缺失时明确说明。</li>
+                <li><b>先结论、再依据、给行动</b>：建议必须可执行，并说明触发条件与风险。</li>
+                <li><b>只建议、不代操</b>：最终决定权和操作权始终属于车手。</li>
+                <li><b>术语保留</b>：中文交流，保留 DRS、ERS、VSC、undercut 等赛车术语。</li>
+              </ul>
+            </div>
+          </section>
+
+          <!-- ── 06 关于 ── -->
+          <section class="tab-panel" id="tabPanel-about" role="tabpanel" aria-labelledby="tabBtn-about" data-panel="about" hidden>
+            <div class="about-hero">
+              <span class="brand-mark brand-mark--lg" aria-hidden="true">
+                <svg viewBox="0 0 36 36"><rect x="1" y="1" width="34" height="34" rx="7" fill="#FF5A1F"/><path d="M25.8 12.3A10 10 0 1 0 28.4 20.2v-2.4h-8.6" fill="none" stroke="#111516" stroke-width="3.7" stroke-linecap="square"/><rect x="21" y="16.1" width="10.5" height="2.9" fill="#111516"/><circle cx="29.6" cy="7.6" r="2.2" fill="#BDF03A"/></svg>
+              </span>
+              <div class="about-hero-txt">
+                <span class="eyebrow">F1 AI RACE ENGINEER &amp; STRATEGY DIRECTOR</span>
+                <h3>GRIDMIND <small id="aboutVersion">v1.0.0</small></h3>
+                <p>为 F1 25 打造的低延迟 AI 比赛工程师兼策略总监。读懂赛道上的遥测，在正确的时间说正确的话，但从不替你碰方向盘。</p>
+              </div>
+            </div>
+
+            <div class="fset">
+              <div class="fset-title">当前运行状态 <small>STATUS</small></div>
+              <div class="diag-grid">
+                <div class="diag-tile"><span>运行模式</span><b id="aboutMode">--</b></div>
+                <div class="diag-tile"><span>AI 工程师</span><b id="aboutAi">--</b></div>
+                <div class="diag-tile"><span>实时数据链路</span><b id="aboutWs">--</b></div>
+                <div class="diag-tile"><span>UDP 遥测</span><b id="aboutUdp">--</b></div>
+                <div class="diag-tile"><span>麦克风</span><b id="aboutMic">--</b></div>
+                <div class="diag-tile"><span>本地 ASR / TTS</span><b id="aboutSpeech">--</b></div>
+              </div>
+            </div>
+
+            <div class="fset">
+              <div class="fset-title">窗口与悬浮层 <small>WINDOW</small></div>
+              <label class="switch-row"><span><b>窗口始终置顶</b><small>让赛控台保持在游戏窗口之上（也可用 HUD 模式进一步压缩）</small></span><span class="switch"><input type="checkbox" data-field="always_on_top"><span class="switch-ui" aria-hidden="true"></span></span></label>
+              <div class="about-hud-row">
+                <div><b>紧凑 HUD 悬浮模式</b><small>只保留速度 / 挡位 / 最近通话 / 按住说话，适合叠在游戏画面上。</small></div>
+                <button class="btn btn--test" id="aboutHudBtn" type="button">开启 HUD 模式</button>
+              </div>
+              <p class="field-hint">HUD 状态当前：<b id="aboutOverlay">关闭</b>。保存“始终置顶”后即可生效；HUD 切换会立即通知后端。</p>
+            </div>
+
+            <div class="fset">
+              <div class="fset-title">运行边界 <small>GUARANTEES</small></div>
+              <ul class="principle-list">
+                <li><b>只读</b>：只被动接收本机 UDP 遥测，不注入、不修改、不代发游戏输入。</li>
+                <li><b>隐私</b>：API Key 只保存在本机配置，界面和日志均不回显明文。</li>
+                <li><b>降级</b>：没有遥测、没有麦克风、模型或语音不可用时，界面给出明确原因并保持其余功能可用。</li>
+                <li><b>本机资源</b>：模型、缓存、日志和配置均位于本工程目录内。</li>
+              </ul>
+            </div>
+
+            <div class="danger-zone">
+              <div><b>退出 GRIDMIND</b><small>结束工程师会话、语音监听与遥测接收；游戏本身不会退出。</small></div>
+              <button class="btn btn--danger" id="quitAppBtn" type="button">退出应用</button>
+            </div>
+          </section>
+        </div>
+
+        <footer class="drawer-foot">
+          <p class="foot-note" id="footNote">更改仅写入本机配置 · 保存后立即生效</p>
+          <div class="foot-actions">
+            <button class="btn btn--ghost" id="settingsDiscard" type="button">放弃更改</button>
+            <button class="btn btn--orange" id="settingsSave" type="submit">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17.5 19.5 7"/></svg>
+              <span>保存设置</span>
+            </button>
+          </div>
+        </footer>
+      </form>
+    </div>
+  </section>
+</div>
+
+<!-- ══════════ CONFIRM DIALOG ══════════ -->
+<div class="confirm-root" id="confirmModal" hidden>
+  <div class="confirm-backdrop" data-confirm="cancel"></div>
+          <section class="confirm-box" id="confirmBox" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+    <span class="confirm-kicker" id="confirmKicker">PLEASE CONFIRM</span>
+    <h3 id="confirmTitle">确认操作？</h3>
+    <p id="confirmText"></p>
+    <div class="confirm-actions">
+      <button class="btn btn--ghost" id="confirmCancel" type="button">取消</button>
+      <button class="btn btn--orange" id="confirmOk" type="button">确认</button>
+    </div>
+  </section>
+</div>
+
+<!-- ══════════ TOASTS ══════════ -->
+<div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
+</body>
+</html>

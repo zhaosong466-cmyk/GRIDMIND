@@ -1,0 +1,1024 @@
+"""The race-engineer application service: telemetry triggers, AI streaming,
+voice state and a UI-friendly snapshot. No aiohttp or window code lives here."""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import re
+import time
+import uuid
+from collections import deque
+from typing import Any, Awaitable, Callable
+
+from . import __version__
+from .ai.client import CONNECTION_PROBE, LLMError, LLMSettings, OpenAICompatClient
+from .ai.context import build_messages
+from .ai.prompt import DEFAULT_SYSTEM_PROMPT
+from .ai.rules import sanitize_response
+from .config import Config, GEAR_CONFIG, MASK
+from .telemetry.state import PRIORITY_WEIGHT, RaceState, _fmt_lap
+
+Notify = Callable[[], None]
+
+
+def _provider_label(base_url: str) -> str:
+    low = (base_url or "").lower()
+    if "deepseek" in low:
+        return "DeepSeek"
+    if "openrouter" in low:
+        return "OpenRouter"
+    if "openai.com" in low:
+        return "OpenAI"
+    if "siliconflow" in low:
+        return "SiliconFlow"
+    if "dashscope" in low or "aliyuncs" in low:
+        return "阿里云百炼"
+    if "localhost" in low or "127.0.0.1" in low:
+        return "本地兼容接口"
+    return "OpenAI 兼容"
+
+
+def _pop_speakable(buffer: str, *, flush: bool = False) -> tuple[list[str], str]:
+    """Split streaming Markdown-ish text into speakable complete chunks."""
+    pieces: list[str] = []
+    rest = buffer
+    while rest:
+        match = re.search(r"[。！？!?；;\n]+", rest)
+        if match:
+            end = match.end()
+            piece, rest = rest[:end].strip(), rest[end:].lstrip()
+            if piece:
+                pieces.append(piece)
+            continue
+        if len(rest) >= 85:
+            cut = -1
+            for sep in ("，", ",", "：", ":", "、", " "):
+                idx = rest.rfind(sep, 0, 85)
+                if idx > cut:
+                    cut = idx
+            if cut < 25:
+                cut = 80
+            piece, rest = rest[:cut + 1].strip(), rest[cut + 1:].lstrip()
+            if piece:
+                pieces.append(piece)
+            continue
+        break
+    if flush and rest.strip():
+        pieces.append(rest.strip())
+        rest = ""
+    # Avoid sending bare markdown ornaments to TTS.
+    cleaned = []
+    for p in pieces:
+        plain = re.sub(r"[*_`#>\-\[\]()]+", "", p).strip()
+        if re.search(r"[\u4e00-\u9fffA-Za-z0-9]", plain):
+            cleaned.append(p)
+    return cleaned, rest
+
+
+class EngineerService:
+    def __init__(
+        self,
+        config: Config,
+        state: RaceState,
+        *,
+        broadcast: Notify | None = None,
+        audio: Any = None,
+        mock: bool = False,
+    ) -> None:
+        self.config = config
+        self.state = state
+        self._broadcast_cb = broadcast or (lambda: None)
+        self.audio = audio
+        self.mock = bool(mock or os.environ.get("GRIDMIND_MOCK_AI") == "1")
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._closing = False
+        self.messages: list[dict[str, Any]] = []
+        self.events: deque[dict[str, Any]] = deque(maxlen=30)
+        self.suggestions: list[dict[str, Any]] = []
+        self._pending_triggers: deque[dict[str, Any]] = deque(maxlen=16)
+        self._direct_pending: deque[dict[str, Any]] = deque(maxlen=24)
+        self._trigger_ids_seen: set[str] = set()
+        self._generation = 0
+        self._current_task: asyncio.Task[Any] | None = None
+        self._active_message_id: str | None = None
+        self._active_kind: str | None = None
+        self._active_trigger_id: str | None = None
+        self._listening = False
+        self._ptt_active = False
+        self._transcribing = False
+        self._thinking = False
+        self._last_proactive_at = 0.0
+        self._proactive_times: deque[float] = deque(maxlen=20)
+        self._last_error: str | None = None
+        self._last_api_latency_ms: float | None = None
+        self._last_notify = 0.0
+        self._last_speech_ms: int | None = None
+        self._telemetry_online = False
+        self._online_session_uid: str | None = None
+        self._last_gamepad_mask = 0
+        self._last_radio_phase: str | None = None
+        self._active_trigger_phase: str | None = None
+        self._active_is_direct = False
+        self._background: asyncio.Task[Any] | None = None
+        self._udp_info: dict[str, Any] = {
+            "udp_listening": False, "udp_host": config.get("udp_host"), "udp_port": config.get("udp_port"),
+            "packets_received": 0, "packets_invalid": 0, "packet_hz": 0.0,
+        }
+        self.on_config_changed: Callable[[dict[str, Any]], Any] | None = None
+        self.career_context_provider: Callable[[], str] | None = None
+        self.on_trigger_event: Callable[[dict[str, Any]], Any] | None = None
+        self._seed_messages()
+
+    async def start(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        if self._background is None or self._background.done():
+            self._background = asyncio.create_task(self._background_tick(), name="gridmind-engineer-loop")
+
+    async def shutdown(self) -> None:
+        self._closing = True
+        if self._current_task and not self._current_task.done():
+            self._current_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._current_task
+        if self._background and not self._background.done():
+            self._background.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._background
+
+    def _seed_messages(self) -> None:
+        self.messages = [{
+            "id": uuid.uuid4().hex[:12], "role": "system", "kind": "info",
+            "text": "GRIDMIND 赛控台已启动。在「设置」中填写你的 OpenAI 兼容 API，并确认 F1 25 已开启 2025 格式的 UDP 遥测输出；工程师会在这里主动汇报。",
+            "created_at": time.time(), "gear": self.config.get("gear"),
+            "meta": {"trigger": None, "latency_ms": None},
+        }]
+
+    # --------------------------------------------------------------- callbacks
+    def bind_audio(self, audio: Any) -> None:
+        self.audio = audio
+
+    def request_broadcast(self) -> None:
+        try:
+            self._broadcast_cb()
+        except Exception:
+            pass
+
+    def _notify_throttled(self, min_interval: float = 0.06) -> None:
+        now = time.monotonic()
+        if now - self._last_notify >= min_interval:
+            self._last_notify = now
+            self.request_broadcast()
+
+    def update_udp_info(self, info: dict[str, Any]) -> None:
+        self._udp_info.update(info)
+
+    # --------------------------------------------------------------- settings
+    def api_ready(self) -> bool:
+        if self.mock:
+            return True
+        base = (self.config.get("llm_base_url") or "").strip()
+        model = (self.config.get("llm_model") or "").strip()
+        key = (self.config.get("llm_api_key") or "").strip()
+        local = any(h in base.lower() for h in ("127.0.0.1", "localhost", "0.0.0.0"))
+        return bool(base and model and (key or local))
+
+    def _llm_settings(self) -> LLMSettings:
+        return LLMSettings(
+            base_url=str(self.config.get("llm_base_url") or ""), model=str(self.config.get("llm_model") or ""),
+            api_key=str(self.config.get("llm_api_key") or ""), temperature=float(self.config.get("llm_temperature") or 0.35),
+            max_tokens=int(self.config.get("llm_max_tokens") or 512), timeout_s=float(self.config.get("llm_timeout_s") or 35.0),
+            thinking_mode=str(self.config.get("thinking_mode") or "auto"),
+        )
+
+    async def update_settings(self, patch: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+        try:
+            old = self.config.as_dict()
+            changed = self.config.update(patch)
+        except Exception as exc:  # noqa: BLE001
+            return None, f"设置保存失败：{exc}"
+        if not changed:
+            return self.config.public(include_devices=True, devices=self._devices()), None
+        if any(k.startswith("llm_") for k in changed):
+            self._last_error = None
+        # Audio/hotkey/window watchers are synchronous; each handles its own subset.
+        if self.audio is not None and hasattr(self.audio, "apply_settings"):
+            try:
+                self.audio.apply_settings(old, changed)
+            except Exception as exc:  # noqa: BLE001
+                self._last_error = f"语音设置应用失败：{exc}"
+        if self.on_config_changed is not None:
+            try:
+                self.on_config_changed(changed)
+            except Exception:
+                pass
+        self.request_broadcast()
+        return self.config.public(include_devices=True, devices=self._devices()), None
+
+    def _devices(self) -> dict[str, Any]:
+        if self.audio is not None and hasattr(self.audio, "devices"):
+            try:
+                return self.audio.devices()
+            except Exception:
+                pass
+        return {"input": [], "output": []}
+
+    async def reset_prompt(self) -> str:
+        prompt = self.config.reset_prompt()
+        self.request_broadcast()
+        return prompt
+
+    # --------------------------------------------------------------- telemetry
+    async def on_parsed_packet(self, parsed: dict[str, Any]) -> None:
+        self.consume_parsed_packet(parsed)
+
+    def consume_parsed_packet(self, parsed: dict[str, Any]) -> None:
+        """Synchronous fast path used by the UDP datagram callback."""
+        try:
+            triggers = self.state.apply(parsed)
+        except Exception as exc:  # noqa: BLE001
+            self._last_error = f"遥测状态更新失败：{exc}"
+            return
+        self._record_triggers(triggers)
+        uid = self.state.session_uid
+        if not self._telemetry_online or uid != self._online_session_uid:
+            self._telemetry_online = True
+            self._online_session_uid = uid
+            if self.audio is not None and hasattr(self.audio, "play_telemetry_cue"):
+                try:
+                    self.audio.play_telemetry_cue()
+                except Exception:
+                    pass
+        mask = int(getattr(self.state, "button_status", 0) or 0)
+        if mask != self._last_gamepad_mask:
+            self._last_gamepad_mask = mask
+            if self.audio is not None and hasattr(self.audio, "update_gamepad_mask"):
+                try:
+                    self.audio.update_gamepad_mask(mask)
+                except Exception:
+                    pass
+        self._notify_throttled(0.08)
+
+    def _record_triggers(self, triggers: list[dict[str, Any]]) -> None:
+        for trigger in triggers or []:
+            tid = trigger.get("id")
+            if not tid or tid in self._trigger_ids_seen:
+                continue
+            self._trigger_ids_seen.add(tid)
+            if len(self._trigger_ids_seen) > 600:
+                self._trigger_ids_seen = set(list(self._trigger_ids_seen)[-300:])
+            self.events.append({
+                "id": tid, "t": trigger.get("t", time.time()), "code": trigger.get("code", "RACE"),
+                "label": trigger.get("label", "赛况更新"), "tone": trigger.get("tone", "info"),
+            })
+            if self.on_trigger_event is not None:
+                try:
+                    self.on_trigger_event(dict(trigger))
+                except Exception:
+                    pass
+            if trigger.get("direct"):
+                # Deterministic lap/sector/timing callouts bypass the LLM and
+                # its cooldown/flying-lap chatter rules; wording is fixed & safe.
+                self._direct_pending.append(dict(trigger))
+                continue
+            weight = PRIORITY_WEIGHT.get(trigger.get("priority", "info"), 0)
+            if weight >= 1:
+                self._pending_triggers.append(dict(trigger))
+
+    async def _background_tick(self) -> None:
+        while not self._closing:
+            try:
+                await asyncio.sleep(0.35)
+                await self._enforce_lap_phase()
+                if self._telemetry_online:
+                    last = self.state._last_packet_at  # noqa: SLF001
+                    if last is not None and time.time() - last > 3.0:
+                        self._telemetry_online = False
+                        self._online_session_uid = None
+                triggers = self.state.poll_triggers()
+                self._record_triggers(triggers)
+                await self._deliver_direct_announcement()
+                await self._maybe_start_proactive()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                self._last_error = f"后台调度异常：{exc}"
+                await asyncio.sleep(1.0)
+
+    def _gear(self) -> str:
+        gear = str(self.config.get("gear") or "standard")
+        return gear if gear in GEAR_CONFIG else "standard"
+
+    async def _enforce_lap_phase(self) -> None:
+        """Drop warm-up/out-lap advice the moment the car is no longer on that out lap."""
+        snap = self.state.snapshot()
+        mode = (snap.get("session") or {}).get("mode")
+        player = snap.get("player") or {}
+        phase = player.get("lap_phase")
+        self._last_radio_phase = phase
+        if mode not in {"qualifying", "time_trial"}:
+            return
+        if phase != "out_lap":
+            if self._pending_triggers:
+                self._pending_triggers = deque(
+                    (t for t in self._pending_triggers if not (isinstance(t.get("data"), dict) and t["data"].get("phase") == "out_lap")),
+                    maxlen=16,
+                )
+            if (
+                self._current_task and not self._current_task.done()
+                and self._active_kind == "proactive" and not self._active_is_direct
+                and self._active_trigger_phase == "out_lap"
+            ):
+                await self._cancel_generation(reason="lap_phase_changed")
+
+    async def _deliver_direct_announcement(self) -> None:
+        """Speak local qualifying timing announcements promptly, in FIFO order."""
+        now = time.time()
+        while self._direct_pending and now - float(self._direct_pending[0].get("t", 0)) > 45.0:
+            self._direct_pending.popleft()
+        if not self._direct_pending or not self.config.get("proactive_enabled"):
+            return
+        if self._current_task and not self._current_task.done():
+            return
+        if self._listening or self._ptt_active or self._transcribing or self._thinking or self._active_kind:
+            return
+        audio_status = self._audio_status()
+        if audio_status.get("speaking") or audio_status.get("listening"):
+            return
+        candidate = self._direct_pending.popleft()
+        text = " ".join(str(candidate.get("detail") or "").split())
+        if not text:
+            return
+        await self._start_generation(kind="proactive", trigger=candidate, user_text=None, direct_text=text)
+
+    async def _maybe_start_proactive(self) -> None:
+        now = time.time()
+        # Expire stale telemetry triggers; advice for an old corner is worse than silence.
+        while self._pending_triggers and now - float(self._pending_triggers[0].get("t", 0)) > 14.0:
+            self._pending_triggers.popleft()
+        if not self.config.get("proactive_enabled"):
+            return
+        if not self._pending_triggers or self.mock is False and not self.api_ready():
+            return
+        if self._current_task and not self._current_task.done():
+            return
+        if self._listening or self._ptt_active or self._transcribing or self._thinking or self._active_kind:
+            return
+        audio_status = self._audio_status()
+        if audio_status.get("speaking") or audio_status.get("listening"):
+            return
+        # Out-lap advice is only valid on the actual out lap; never let a
+        # queued warm-up note leak into a later flying/in lap or after the lap.
+        snap = self.state.snapshot()
+        pl = snap.get("player", {}) or {}
+        if pl:
+            cur_phase = pl.get("lap_phase")
+            try:
+                cur_lap = int(pl.get("lap") or 0)
+            except (TypeError, ValueError):
+                cur_lap = 0
+            kept: deque[dict[str, Any]] = deque(maxlen=16)
+            for t in self._pending_triggers:
+                td = t.get("data") if isinstance(t.get("data"), dict) else {}
+                if td.get("phase") == "out_lap" and (cur_phase != "out_lap" or td.get("lap") != cur_lap):
+                    continue
+                kept.append(t)
+            self._pending_triggers = kept
+        if not self._pending_triggers:
+            return
+        gear = self._gear()
+        gear_cfg = GEAR_CONFIG[gear]
+        min_weight = {"concise": 3, "standard": 2, "detailed": 1}[gear]
+        eligible = [t for t in self._pending_triggers if PRIORITY_WEIGHT.get(t.get("priority", "info"), 0) >= min_weight]
+        if not eligible:
+            # Drop candidates too weak for this gear so switching later doesn't burst old advice.
+            self._pending_triggers.clear()
+            return
+        # Prefer urgent, then newer.
+        eligible.sort(key=lambda t: (PRIORITY_WEIGHT.get(t.get("priority", "info"), 0), float(t.get("t", 0))), reverse=True)
+        candidate = eligible[0]
+        weight = PRIORITY_WEIGHT.get(candidate.get("priority", "info"), 0)
+        # Respect flying-lap focus: no unsolicited chatter on an active flying
+        # lap in qualifying/time trial (critical safety alerts still allowed).
+        if weight < 4:
+            ssn = snap.get("session", {}) or {}
+            if ssn.get("mode") in {"qualifying", "time_trial"} and snap.get("player", {}).get("driver_status_id") == 1:
+                return
+        critical = weight >= 4
+        base_cooldown = float(self.config.get("proactive_cooldown_s") or 14.0)
+        factor = {"concise": 1.8, "standard": 1.0, "detailed": 0.55}[gear]
+        cooldown = max(3.0, base_cooldown * factor)
+        cutoff = now - 60.0
+        self._proactive_times = deque((t for t in self._proactive_times if t >= cutoff), maxlen=20)
+        if not critical:
+            if now - self._last_proactive_at < cooldown:
+                return
+            if len(self._proactive_times) >= int(gear_cfg["max_proactive_per_min"]):
+                # Keep a critical candidate; discard lower-priority chatter to avoid backlog.
+                if weight < 3:
+                    self._pending_triggers.clear()
+                return
+        # Consume this event and clear competing stale triggers; keep nothing queued behind a reply.
+        self._pending_triggers.clear()
+        self._last_proactive_at = now
+        self._proactive_times.append(now)
+        await self._start_generation(kind="proactive", trigger=candidate)
+
+    # --------------------------------------------------------------- voice bridge
+    def _audio_status(self) -> dict[str, Any]:
+        if self.audio is not None and hasattr(self.audio, "status"):
+            try:
+                return self.audio.status() or {}
+            except Exception:
+                pass
+        return {"speaking": False, "listening": False, "level": 0.0}
+
+    async def on_ptt_down(self) -> None:
+        self._ptt_active = True
+        self._listening = True
+        self._transcribing = False
+        self._thinking = False
+        await self._cancel_generation(reason="ptt_down")
+        self.request_broadcast()
+
+    async def on_ptt_up(self) -> None:
+        self._ptt_active = False
+        self._listening = False
+        self._transcribing = True
+        self.request_broadcast()
+
+    async def on_voice_activity_end(self) -> None:
+        self._listening = False
+        self._transcribing = True
+        self.request_broadcast()
+
+    async def on_barge_in(self) -> None:
+        # Audio engine has already stopped playback; cancel stale LLM generation
+        # and let the capture worker keep listening to the interrupting utterance.
+        self._ptt_active = False
+        self._listening = True
+        self._transcribing = False
+        self._thinking = False
+        await self._cancel_generation(reason="barge_in")
+        self.request_broadcast()
+
+    async def on_transcript(self, text: str) -> None:
+        self._transcribing = False
+        self._listening = False
+        text = (text or "").strip()
+        if not text:
+            await self.on_voice_notice("没有听清这句无线电，请再说一次。", kind="info")
+            return
+        await self.submit_text(text, source="voice", ack=True)
+
+    async def on_voice_notice(self, text: str, kind: str = "info") -> None:
+        self._transcribing = False
+        self._thinking = False
+        self._listening = False
+        self.messages.append({
+            "id": uuid.uuid4().hex[:12], "role": "system", "kind": kind, "text": text,
+            "created_at": time.time(), "gear": self._gear(), "meta": {"trigger": None, "latency_ms": None},
+        })
+        self._trim_messages()
+        self.request_broadcast()
+
+    # --------------------------------------------------------------- chat
+    async def submit_text(self, text: str, *, source: str = "text", ack: bool = False) -> None:
+        text = " ".join(str(text or "").split())[:2000]
+        if not text:
+            return
+        await self._cancel_generation(reason="new_question")
+        self._listening = False
+        self._transcribing = False
+        self._ptt_active = False
+        self.messages.append({
+            "id": uuid.uuid4().hex[:12], "role": "user", "kind": "reply", "text": text,
+            "created_at": time.time(), "gear": self._gear(), "source": source,
+            "meta": {"trigger": None, "latency_ms": None},
+        })
+        self._trim_messages()
+        self.request_broadcast()
+        if not self.api_ready():
+            self._last_error = "尚未配置 AI 模型 API"
+            if ack and self.audio is not None and hasattr(self.audio, "enqueue_ack"):
+                try:
+                    self.audio.enqueue_ack()
+                except Exception:
+                    pass
+            await self.on_voice_notice("还没有可用的模型 API。请打开右上角「设置 → AI 模型」，填写 Base URL、模型名和 API Key 后保存；我才能回答。遥测解析仍在正常工作。", kind="alert")
+            return
+        await self._start_generation(kind="reply", user_text=text, source=source, ack=ack)
+
+    def _trim_messages(self) -> None:
+        if len(self.messages) <= 160:
+            return
+        # Keep the welcome/system notices and the most recent conversation.
+        keep: list[dict[str, Any]] = []
+        for m in self.messages:
+            if m.get("id") == self._active_message_id or len(self.messages) - len(keep) <= 150:
+                keep.append(m)
+        self.messages = keep[-160:]
+
+    async def _cancel_generation(self, *, reason: str) -> None:
+        self._generation += 1
+        task = self._current_task
+        active_id = self._active_message_id
+        self._current_task = None
+        self._active_message_id = None
+        self._active_kind = None
+        self._active_trigger_phase = None
+        self._active_is_direct = False
+        self._trigger_id = None  # type: ignore[attr-defined]
+        self._active_trigger_id = None
+        self._thinking = False
+        if active_id:
+            for msg in self.messages:
+                if msg.get("id") == active_id and msg.get("pending"):
+                    msg["pending"] = False
+                    msg["interrupted"] = True
+                    if not msg.get("text"):
+                        msg["text"] = "（正在组织回答时被新的语音打断）" if reason == "barge_in" else "（已让出无线电）"
+                    break
+        if task is not None and not task.done():
+            task.cancel()
+        if self.audio is not None:
+            try:
+                if hasattr(self.audio, "set_speech_token"):
+                    self.audio.set_speech_token(self._generation)
+                if hasattr(self.audio, "cancel_speech"):
+                    self.audio.cancel_speech()
+            except Exception:
+                pass
+        self.request_broadcast()
+
+    async def cancel_speech(self) -> None:
+        await self._cancel_generation(reason="user_cancel")
+        self._listening = False
+        self._transcribing = False
+        self.request_broadcast()
+
+    async def _start_generation(self, *, kind: str, trigger: dict[str, Any] | None = None, user_text: str | None = None, source: str = "text", ack: bool = False, direct_text: str | None = None) -> None:
+        if self._current_task and not self._current_task.done():
+            await self._cancel_generation(reason="superseded")
+        self._generation += 1
+        generation = self._generation
+        if self.audio is not None:
+            try:
+                if hasattr(self.audio, "set_speech_token"):
+                    self.audio.set_speech_token(generation)
+                if hasattr(self.audio, "cancel_speech"):
+                    self.audio.cancel_speech()
+            except Exception:
+                pass
+        gear = self._gear()
+        msg_id = uuid.uuid4().hex[:12]
+        msg = {
+            "id": msg_id, "role": "assistant", "kind": "proactive" if kind == "proactive" else "reply",
+            "text": "", "created_at": time.time(), "gear": gear, "pending": True,
+            "meta": {
+                "trigger": (trigger or {}).get("label") if trigger else None,
+                "trigger_detail": (trigger or {}).get("detail") if trigger else None,
+                "latency_ms": None, "mock": self.mock, "source": source,
+                "direct": direct_text is not None,
+            },
+        }
+        self.messages.append(msg)
+        self._trim_messages()
+        self._active_message_id = msg_id
+        self._active_kind = kind
+        self._active_trigger_id = (trigger or {}).get("id")
+        td_active = (trigger or {}).get("data") if isinstance((trigger or {}).get("data"), dict) else {}
+        self._active_trigger_phase = td_active.get("phase")
+        self._active_is_direct = direct_text is not None
+        self._thinking = True
+        if kind == "proactive":
+            self._upsert_suggestion(trigger, "AI 工程师正在分析这次触发…", pending=True)
+        if ack and self.audio is not None and hasattr(self.audio, "enqueue_ack"):
+            try:
+                self.audio.enqueue_ack()
+            except Exception:
+                pass
+        self.request_broadcast()
+        self._current_task = asyncio.create_task(
+            self._run_generation(generation=generation, msg_id=msg_id, kind=kind, trigger=trigger, user_text=user_text, direct_text=direct_text),
+            name=f"gridmind-{kind}-{generation}",
+        )
+
+    def _upsert_suggestion(self, trigger: dict[str, Any] | None, detail: str, *, pending: bool = False) -> None:
+        if not trigger:
+            return
+        sid = trigger.get("id") or uuid.uuid4().hex[:10]
+        item = {
+            "id": sid, "priority": trigger.get("priority", "medium"), "title": trigger.get("label", "赛况提醒"),
+            "detail": detail, "t": trigger.get("t", time.time()), "pending": pending,
+        }
+        self.suggestions = [x for x in self.suggestions if x.get("id") != sid]
+        self.suggestions.insert(0, item)
+        self.suggestions = self.suggestions[:4]
+
+    async def _run_generation(self, *, generation: int, msg_id: str, kind: str, trigger: dict[str, Any] | None, user_text: str | None, direct_text: str | None = None) -> None:
+        task = asyncio.current_task()
+        started = time.perf_counter()
+        first_delta_ms: int | None = None
+        full = ""
+        rule_issues: list[str] = []
+        speak_buffer = ""
+        msg = next((m for m in self.messages if m.get("id") == msg_id), None)
+        status_ok = True
+        try:
+            if direct_text is not None:
+                async def _direct_stream():
+                    yield direct_text
+                stream = _direct_stream()
+                max_tokens = GEAR_CONFIG[self._gear()]["max_tokens"]
+            elif self.mock:
+                stream = self._mock_stream(kind=kind, trigger=trigger, user_text=user_text)
+                max_tokens = GEAR_CONFIG[self._gear()]["max_tokens"]
+            else:
+                settings = self._llm_settings()
+                gear = self._gear()
+                gear_cfg = GEAR_CONFIG[gear]
+                history: list[dict[str, str]] = []
+                for m in self.messages:
+                    if m.get("id") in {msg_id, self._active_message_id}:
+                        continue
+                    if m.get("role") in {"user", "assistant"} and m.get("text") and not m.get("pending") and not m.get("welcome"):
+                        history.append({"role": m["role"], "content": m["text"]})
+                # submit_text stores the current driver question before generation;
+                # build_messages appends it again, so exclude that one copy here.
+                if kind == "reply" and user_text is not None and history and history[-1]["role"] == "user" and history[-1]["content"] == user_text:
+                    history.pop()
+                messages = build_messages(
+                    system_prompt=str(self.config.get("system_prompt") or DEFAULT_SYSTEM_PROMPT),
+                    snapshot=self.state.snapshot(), gear=gear, history=history, user_text=user_text, trigger=trigger,
+                    career_context=self.career_context_provider() if self.career_context_provider is not None else None,
+                )
+                client = OpenAICompatClient(settings)
+                max_tokens = min(int(settings.max_tokens), int(gear_cfg["max_tokens"]))
+                stream = client.stream(messages, max_tokens=max_tokens, temperature=settings.temperature)
+            async for delta in stream:
+                if generation != self._generation or self._closing:
+                    break
+                if not delta:
+                    continue
+                if first_delta_ms is None:
+                    first_delta_ms = int((time.perf_counter() - started) * 1000)
+                    self._thinking = False
+                speak_buffer += delta
+                pieces, speak_buffer = _pop_speakable(speak_buffer)
+                # Rules guard sits between generation and both display and TTS:
+                # an illegal sentence is replaced before it can be shown or spoken.
+                safe_pieces: list[str] = []
+                for piece in pieces:
+                    safe_piece, issues = sanitize_response(piece)
+                    for issue in issues:
+                        if issue not in rule_issues:
+                            rule_issues.append(issue)
+                    if safe_piece:
+                        safe_pieces.append(safe_piece)
+                        full += safe_piece
+                if msg is not None and safe_pieces:
+                    msg["text"] = full
+                self._enqueue_speech(safe_pieces, generation)
+                self._notify_throttled(0.07)
+            if generation != self._generation or self._closing:
+                return
+            pieces, speak_buffer = _pop_speakable(speak_buffer, flush=True)
+            safe_pieces = []
+            for piece in pieces:
+                safe_piece, issues = sanitize_response(piece)
+                for issue in issues:
+                    if issue not in rule_issues:
+                        rule_issues.append(issue)
+                if safe_piece:
+                    safe_pieces.append(safe_piece)
+                    full += safe_piece
+            self._enqueue_speech(safe_pieces, generation)
+            full = full.strip()
+            if msg is not None:
+                msg["text"] = full or "（模型没有返回可见内容，请重试或换一个模型。）"
+                msg["pending"] = False
+                msg["meta"]["latency_ms"] = int((time.perf_counter() - started) * 1000)
+                msg["meta"]["first_token_ms"] = first_delta_ms
+                msg["meta"]["mock"] = self.mock
+                msg["meta"]["rules_guard"] = list(rule_issues)
+            total_ms = int((time.perf_counter() - started) * 1000)
+            if self.mock:
+                self._last_api_latency_ms = total_ms
+            else:
+                self._last_api_latency_ms = total_ms
+                self._last_error = None
+            if kind == "proactive":
+                self._upsert_suggestion(trigger, full[:160] if full else "本轮没有新的建议。", pending=False)
+        except asyncio.CancelledError:
+            if msg is not None and msg.get("pending"):
+                msg["pending"] = False
+                msg["interrupted"] = True
+                msg["text"] = msg.get("text") or "（已停止当前回答）"
+            # Re-raise so task cancellation state is correct, but suppress at caller.
+            return
+        except LLMError as exc:
+            status_ok = False
+            self._last_error = str(exc)
+            self._generation += 1
+            if msg is not None and not msg.get("text"):
+                self.messages = [m for m in self.messages if m.get("id") != msg_id]
+            elif msg is not None:
+                msg["pending"] = False
+                msg["interrupted"] = True
+            self.messages.append({
+                "id": uuid.uuid4().hex[:12], "role": "system", "kind": "alert",
+                "text": f"AI 接口调用失败：{exc}", "created_at": time.time(), "gear": self._gear(),
+                "meta": {"trigger": None, "latency_ms": None},
+            })
+            if kind == "proactive":
+                self._upsert_suggestion(trigger, f"本次分析未完成：{exc}", pending=False)
+            self._trim_messages()
+        except Exception as exc:  # noqa: BLE001
+            status_ok = False
+            self._last_error = f"回答生成异常：{type(exc).__name__}: {exc}"
+            if msg is not None and msg.get("pending"):
+                msg["pending"] = False
+                msg["interrupted"] = True
+            self.messages.append({
+                "id": uuid.uuid4().hex[:12], "role": "system", "kind": "alert",
+                "text": f"回答生成遇到异常：{type(exc).__name__}。可重试或在设置中测试 API。",
+                "created_at": time.time(), "gear": self._gear(), "meta": {"trigger": None, "latency_ms": None},
+            })
+        finally:
+            if self._current_task is task:
+                self._current_task = None
+                self._active_message_id = None
+                self._active_kind = None
+                self._active_trigger_id = None
+                self._active_trigger_phase = None
+                self._active_is_direct = False
+                self._thinking = False
+                self.request_broadcast()
+
+    def _enqueue_speech(self, pieces: list[str], generation: int) -> None:
+        if not pieces or not self.config.get("tts_enabled"):
+            return
+        if self.audio is None or not hasattr(self.audio, "enqueue_speech"):
+            return
+        for piece in pieces:
+            try:
+                self.audio.enqueue_speech(piece, generation)
+            except Exception:
+                pass
+
+    async def _mock_stream(self, *, kind: str, trigger: dict[str, Any] | None, user_text: str | None):
+        """Deterministic local smoke/demo responder. Always labelled as simulated."""
+        now = time.time()
+        snap = self.state.snapshot(now)
+        t = snap.get("telemetry", {}) if snap else {}
+        gear = self._gear()
+        mode = (snap.get("session") or {}).get("mode", "unknown")
+        phase = (snap.get("player") or {}).get("lap_phase_label", "未知")
+        tyre = t.get("tyre") or "未知轮胎"
+        if not snap.get("live"):
+            text = "演示模式：目前还没有收到遥测。请确认 F1 25 已开启 2025 格式的 UDP 输出；真实回答需要你在设置中填入 OpenAI 兼容的 API。"
+        elif kind == "proactive" and mode in {"qualifying", "time_trial", "practice"}:
+            label = (trigger or {}).get("label", "单圈更新")
+            if "出场圈" in label:
+                text = (f"演示模式：{label}。出场圈是准备圈，不是飞驰圈，不用按飞驰圈去推；按计划把{tyre}和后刹准备好，下一段直道前注意留出交通空隙。")
+            elif "刷新" in label or "最快" in label:
+                text = f"演示模式：{label}。这一段单圈成立，重点关注还能再抠的计时段；下一轮出场保持刹车和胎温，别为了补一个弯把整圈弄脏。"
+            else:
+                text = f"演示模式：{label}。按当前{phase}状态只处理与单圈表现和准备有关的信息，不谈正赛策略。"
+        elif mode in {"qualifying", "time_trial", "practice"} and kind != "proactive":
+            q = (user_text or "").strip()
+            if mode in {"qualifying", "time_trial"}:
+                if phase == "出场圈":
+                    text = f"演示模式：现在是排位出场圈，不是飞驰圈，{tyre}按准备节奏处理，不用全力推；到飞驰圈再谈分段推进。"
+                elif phase == "飞驰圈":
+                    text = f"演示模式：当前是飞驰圈，{tyre}已跑 {t.get('tyre_age') if t.get('tyre_age') is not None else '?'} 圈；专注当前圈的时间和下一计时段，别被其他信息分散。"
+                elif phase == "回场圈":
+                    text = "演示模式：当前是回场圈，按冷却节奏处理，同时确认下一轮出场计划即可。"
+                else:
+                    text = f"演示模式：当前为排位赛/计时赛（圈种：{phase}），只谈单圈准备与分段；不套用正赛进站、省油或名次损失。"
+            else:
+                text = f"演示模式：当前是练习赛，圈种为{phase}。只按这轮练习/测试项目和单圈准备来给提醒，不谈正赛策略。"
+        elif kind == "proactive":
+            label = (trigger or {}).get("label", "赛况更新")
+            lap = t.get("lap") or 0
+            pos = t.get("position") or 0
+            tyre = t.get("tyre") or "未知轮胎"
+            age = t.get("tyre_age") if t.get("tyre_age") is not None else "?"
+            fuel = t.get("fuel_laps")
+            advice = "先确认这一信息与当前圈速、差距和进站窗口是否一致，再决定是否立即行动。"
+            low = label + str((trigger or {}).get("detail", ""))
+            gb, ga = t.get("gap_behind_s"), t.get("gap_ahead_s")
+            around = f"前车约 {ga:.2f} 秒、后车约 {gb:.2f} 秒，" if gb is not None and ga is not None else "按当前前后差距，"
+            traffic = (around + "现在进站大概会掉进后方 1 到 3 台车的车阵附近，出站第一圈大概率要跟慢车或冷胎缠斗，后车如果离得近还有被反超的风险。")
+            if "策略" in label:
+                advice = (traffic + "我更倾向先确认出站窗口足够干净；如果能接受落在后车前面一点点，就趁现在进站尝试 undercut，否则再等一圈拉开后车。")
+            elif any(k in low for k in ("安全车", "VSC", "虚拟")):
+                advice = "在维修区开放的前提下，安全车或 VSC 期间进站的时间损失通常更小，是换胎窗口。但出站后大概会落进后方车阵里，冷胎第一圈可能被慢车挡一下；如果外面已经有车在排队，我更倾向稳妥等下一轮机会，别为了抢进站把位置丢回去。"
+            elif any(k in low for k in ("轮胎", "起泡")):
+                advice = "轮胎已进入需要管理的区间。先减少滑动和长距离重刹，留意圈速衰减；如果接近进站窗口或磨损继续快速上升，就安排进站。但也要看出站交通：" + traffic
+            elif "燃油" in low:
+                advice = "燃油余量偏紧，优先使用稀混合并减少无效的全油门滑动；若仍不足以完赛，调整驾驶节奏与目标，把能省下的油稳出来。"
+            elif any(k in low for k in ("策略", "进站窗口", "出站", "交通")):
+                gb, ga = t.get("gap_behind_s"), t.get("gap_ahead_s")
+                around = ""
+                if gb is not None and ga is not None:
+                    around = f"现在前车约 {ga:.2f} 秒、后车约 {gb:.2f} 秒，"
+                advice = (around + "按常规停站损失估算，这会儿进站大概会掉进后方 1 到 3 台车的车阵附近，出站第一圈大概率要跟慢车或冷胎缠斗，后车如果离得近还有被反超的风险。"
+                          "我更倾向先确认出站窗口足够干净；如果能接受落在后车前面一点点，就趁现在进站尝试 undercut，否则再等一圈拉开后车。")
+            elif any(k in low for k in ("碰撞", "损伤", "动力单元", "故障")):
+                advice = "先确认赛车仍可安全驾驶并留意操控变化。若损伤影响平衡或可靠性，考虑尽早进站检查或更换部件；不过" + around + "现在进站大概会掉进后方 1 到 3 台车的车阵，冷胎第一圈可能被挡，得权衡修车和丢位置的风险。"
+            elif any(k in low for k in ("进站", "停站", "出站")):
+                advice = "停站执行已经发生。现在最重要的是轮胎升温、出站后与前后的净差距，以及能否用新胎窗口完成 undercut 或防守。"
+            elif any(k in low for k in ("处罚", "罚时", "警告")):
+                advice = "留意处罚是否需要在进站中执行，并相应调整停站计划；后续驾驶给赛道边界留出余量。"
+            else:
+                advice = "继续按当前节奏推进；先盯住轮胎衰减和与前车的差距变化，不要为了单圈而牺牲整段比赛。"
+            if gear == "concise":
+                text = f"演示模式：{label}。{advice.split('；')[0]}。"
+            elif gear == "standard":
+                text = f"演示模式：{label}。{advice}当前第 {lap} 圈，位置 P{pos}。"
+            else:
+                extra = f"你的 {tyre} 已使用 {age} 圈" + (f"，燃油估算可跑 {fuel} 圈" if fuel is not None else "") + "。"
+                text = f"演示模式：{label}。{extra}{advice}先观察接下来一圈的圈速和差距变化，再做最终决定；这是本地演示建议，不是真实大模型分析。"
+        else:
+            q = (user_text or "").strip()
+            if any(k in q for k in ("燃油", "省油", "油耗")):
+                text = f"演示模式：剩余燃油约 {t.get('fuel_kg') if t.get('fuel_kg') is not None else '未知'} kg，MFD 估算可跑 {t.get('fuel_laps') if t.get('fuel_laps') is not None else '未知'} 圈。用稀混合、滑行并减少无效全油门来省油，余量不足时再相应收紧节奏和完赛目标。"
+            elif any(k in q for k in ("轮胎", "胎", "抓地", "磨损")):
+                text = f"演示模式：当前{t.get('tyre') or '未知轮胎'}，胎龄 {t.get('tyre_age') if t.get('tyre_age') is not None else '?'} 圈，最大磨损约 {t.get('tyre_wear_pct') if t.get('tyre_wear_pct') is not None else '?'}%。先管理滑动与重刹；若胎耗继续快速上升且已到进站窗口，优先考虑进站。"
+            elif any(k in q for k in ("出站", "交通")):
+                ga, gb = t.get("gap_ahead_s"), t.get("gap_behind_s")
+                ahead = f"距前车差不多 {ga:.2f} 秒" if ga is not None else "与前车差距大概在常规区间"
+                behind = f"后车大概在你身后 {gb:.2f} 秒" if gb is not None else "后车距离不详"
+                text = (f"演示模式：按现在 P{t.get('position') or '?'}、{ahead}、{behind} 来看，现在进站大概率会出到后方 1 到 3 台车附近，可能落到慢车或正在缠斗的车阵里；"
+                        "出站第一圈冷胎阶段大概率不容易马上超车，后车如果离得近也有可能反超。我更倾向等到后车拉开到安全余量，或者前车刚进站、出站窗口更干净时再进；"
+                        "如果你觉得这套轮胎已经撑不住，那现在就进，出站后先稳住轮胎温度，别急着硬超。")
+            elif any(k in q for k in ("进站", "策略", "undercut", "overcut", "该不该")):
+                gb = t.get("gap_behind_s")
+                traffic = f"后车距你约 {gb:.2f} 秒，按常规停站损失推算，现在进站大概率会在它前面一点或落到附近车阵，冷胎第一圈可能被追近；" if gb is not None else "出站大概率会掉到后方车阵附近，冷胎第一圈可能被挡住；"
+                text = f"演示模式：你现在 P{t.get('position') or '?'}，第 {t.get('lap') or '?'} 圈，距前车 {t.get('gap_ahead_s') if t.get('gap_ahead_s') is not None else '未知'} 秒，{t.get('tyre') or '未知轮胎'} 已跑 {t.get('tyre_age') if t.get('tyre_age') is not None else '?'} 圈。{traffic}如果接下来还要再进一次，提前备好与已用配方不同的干胎；现在就进的话，趁窗口合适换胎尝试 undercut，如果出站窗口不干净，我倾向再等一圈。"
+            else:
+                text = f"演示模式已收到你的话：“{q[:80]}”。当前 P{t.get('position') or '?'}、第 {t.get('lap') or '?'} 圈、{t.get('tyre') or '未知轮胎'}。这是本地演示回复；配置真实 API 后会由大模型结合完整遥测回答。"
+            if gear == "detailed":
+                text += " 我会同时观察接下来一圈的轮胎衰减、与前车差距和天气变化，再给出更具体的分支建议。"
+        # Stream in small pieces to exercise the same incremental/TTS path as a real API.
+        for i in range(0, len(text), 9):
+            await asyncio.sleep(0.018)
+            yield text[i:i + 9]
+
+    # --------------------------------------------------------------- tests/actions
+    async def test_api(self) -> dict[str, Any]:
+        if self.mock:
+            await asyncio.sleep(0.05)
+            return {"ok": True, "message": "模拟模式连接正常（未请求真实模型）"}
+        if not self.api_ready():
+            return {"ok": False, "message": "请先填写 Base URL、模型名与 API Key 并保存。"}
+        started = time.perf_counter()
+        try:
+            client = OpenAICompatClient(self._llm_settings())
+            reply = await client.complete(CONNECTION_PROBE, max_tokens=12, temperature=0.0)
+            ms = int((time.perf_counter() - started) * 1000)
+            self._last_error = None
+            self._last_api_latency_ms = ms
+            self.request_broadcast()
+            return {"ok": True, "message": f"连接成功 · {_provider_label(self._llm_settings().base_url)} · {self._llm_settings().model} · {ms} ms", "latency_ms": ms, "reply": reply[:80]}
+        except LLMError as exc:
+            self._last_error = str(exc)
+            self.request_broadcast()
+            return {"ok": False, "message": f"连接失败：{exc}"}
+        except Exception as exc:  # noqa: BLE001
+            self._last_error = f"{type(exc).__name__}: {exc}"
+            self.request_broadcast()
+            return {"ok": False, "message": f"连接失败：{self._last_error}"}
+
+    async def test_tts(self) -> dict[str, Any]:
+        if self.audio is None or not hasattr(self.audio, "preview_tts"):
+            return {"ok": False, "message": "语音输出引擎尚未启动"}
+        result = self.audio.preview_tts("无线电检查，工程师在线。")
+        if isinstance(result, Awaitable):
+            result = await result
+        return result if isinstance(result, dict) else {"ok": True, "message": "已提交试听"}
+
+    async def play_chime_preview(self, kind: str = "open") -> dict[str, Any]:
+        if self.audio is None or not hasattr(self.audio, "preview_chime"):
+            return {"ok": False, "message": "音频引擎尚未启动"}
+        result = self.audio.preview_chime(kind)
+        if isinstance(result, Awaitable):
+            result = await result
+        return result if isinstance(result, dict) else {"ok": True, "message": "已播放无线电提示音"}
+
+    async def clear_chat(self) -> None:
+        await self._cancel_generation(reason="clear")
+        self._pending_triggers.clear()
+        self._direct_pending.clear()
+        self.suggestions.clear()
+        self.events.clear()
+        self._seed_messages()
+        self._last_error = None
+        self.request_broadcast()
+
+    async def switch_career_context(self, driver_name: str) -> None:
+        """Start a clean live-radio thread when the selected driver changes."""
+        await self._cancel_generation(reason="career_switch")
+        self.suggestions.clear()
+        self._pending_triggers.clear()
+        self._direct_pending.clear()
+        self._seed_messages()
+        self.messages[0]["text"] = f"已切换到车手「{driver_name}」的生涯档案。后续对话只读取该车手的历史记忆；实时遥测仍来自当前 F1 25 会话。"
+        self.request_broadcast()
+
+    def set_gear(self, gear: str) -> bool:
+        if gear not in GEAR_CONFIG:
+            return False
+        self.config.update({"gear": gear})
+        self.request_broadcast()
+        return True
+
+    # --------------------------------------------------------------- UI snapshot
+    def ui_state(self) -> dict[str, Any]:
+        now = time.time()
+        snap = self.state.snapshot(now)
+        audio = self._audio_status()
+        gear = self._gear()
+        gear_cfg = GEAR_CONFIG[gear]
+        streaming_speaking = bool(self._active_kind and not self._thinking)
+        speaking = bool(audio.get("speaking")) or streaming_speaking
+        listening = bool(self._listening or audio.get("listening"))
+        if listening:
+            radio_state = "listening"
+        elif self._transcribing:
+            radio_state = "transcribing"
+        elif self._thinking:
+            radio_state = "thinking"
+        elif speaking:
+            radio_state = "speaking"
+        elif self._last_error and not self.api_ready():
+            radio_state = "error"
+        else:
+            radio_state = "idle"
+        ready = self.api_ready()
+        if self.mock:
+            ai_status = "演示模式"
+        elif not ready:
+            ai_status = "未配置 API"
+        elif self._last_error:
+            ai_status = "接口异常"
+        else:
+            ai_status = "已就绪"
+        conn = self._udp_info
+        data_age = snap.get("data_age_s")
+        session_uid = snap.get("session_uid")
+        devices = self._devices()
+        public = self.config.public(include_devices=True, devices=devices)
+        # In simulation mode the receiver injects the demo feed; telemetry_live is by real age.
+        return {
+            "app": {
+                "name": "GRIDMIND", "version": __version__,
+                "demo_mode": bool(self.mock or self.config.get("simulation_mode")),
+                "overlay": bool(self.config.get("overlay_mode")),
+            },
+            "connection": {
+                "udp_listening": bool(conn.get("udp_listening")),
+                "udp_host": conn.get("udp_host", self.config.get("udp_host")),
+                "udp_port": conn.get("udp_port", self.config.get("udp_port")),
+                "telemetry_live": bool(snap.get("live") and not snap.get("stale")),
+                "last_packet_ms_ago": int(data_age * 1000) if data_age is not None else None,
+                "session_uid": session_uid,
+                "packets_received": conn.get("packets_received", 0),
+                "packets_invalid": conn.get("packets_invalid", 0),
+                "packet_hz": conn.get("packet_hz", 0.0),
+                "session_type": snap.get("session", {}).get("type", "等待遥测") if snap.get("live") else "等待遥测",
+                "simulated": bool(self.config.get("simulation_mode")),
+            },
+            "telemetry": snap.get("telemetry", {}),
+            "radio": {
+                "mode": self.config.get("mic_mode"), "ptt_key": self.config.get("ptt_key"),
+                "ptt_gamepad_button": audio.get("ptt_gamepad_button", self.config.get("ptt_gamepad_button") or ""),
+                "ptt_gamepad_label": audio.get("ptt_gamepad_label", "未绑定"),
+                "gamepad": audio.get("gamepad", {"available": False, "connected": False}),
+                "state": radio_state, "engine_state": audio.get("engine_state", "offline"),
+                "listening": listening, "speaking": speaking, "thinking": bool(self._thinking or self._transcribing),
+                "level": float(audio.get("level", 0.0) or 0.0),
+                "mic_available": bool(audio.get("mic_available", False)), "mic_error": audio.get("mic_error"),
+                "tts_available": bool(audio.get("tts_available", False)),
+                "asr_available": bool(audio.get("asr_available", False)),
+                "last_transcript": audio.get("last_transcript"),
+                "partial_transcript": audio.get("partial_transcript"),
+                "echo_guard": True, "ptt_active": bool(self._ptt_active),
+                "radio_cue_playing": bool(audio.get("cue_playing", False)),
+            },
+            "ai": {
+                "ready": ready, "status": ai_status, "gear": gear, "gear_label": gear_cfg["label"],
+                "model": self.config.get("llm_model"), "base_url": self.config.get("llm_base_url"),
+                "provider_label": _provider_label(str(self.config.get("llm_base_url") or "")),
+                "last_error": self._last_error, "proactive": bool(self.config.get("proactive_enabled")),
+                "mock": self.mock, "last_latency_ms": self._last_api_latency_ms,
+            },
+            "messages": [dict(m, meta=dict(m.get("meta") or {})) for m in self.messages],
+            "suggestions": list(self.suggestions),
+            "events": list(self.events),
+            "settings": public,
+            "default_prompt": DEFAULT_SYSTEM_PROMPT,
+            "server_time": now,
+        }

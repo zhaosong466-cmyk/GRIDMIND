@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0B0E0F">
+  <title>车手生涯档案 · GRIDMIND</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='7' fill='%23FF5A1F'/%3E%3Cpath d='M26 12.5A10 10 0 1 0 28.5 20v-2.2h-8.4' fill='none' stroke='%23101314' stroke-width='3.6'/%3E%3Ccircle cx='29' cy='8' r='2.3' fill='%23BDF03A'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="career.css">
+  <script src="career.js" defer></script>
+</head>
+<body>
+<!--
+  GRIDMIND · CAREER LEDGER v1.1 (pitwall/static/career.html)
+  ────────────────────────────────────────────────────────────────────────────
+  视觉方向延续赛控台「PIT WALL TIMING SHEET」：
+    石墨黑台面 + 暖白档案纸（车手档案卡 / 文档表 / 快捷编辑）+ 信号橙（主要动作、待校准提示）
+    + 荧光绿（已识别、进行中、健康状态） + 琥珀（不确定、警告、失败重试）。
+  结构：顶栏（返回 / 当前车手 / 预置待校准 / 识图状态 / 页面设置 / 导出导入）
+       → 左栏车手名册（切换、新建、编辑、删除）
+       → 工作区（车手档案卡 / 赛季时间线 / 赛季档案 / 三块文档：年度积分榜、赛车性能、分站成绩）。
+  所有动态文本由 career.js 以 textContent 写入；不使用 innerHTML。无外部 CDN / 字体 / 图片。
+-->
+<div class="ledger-app" id="ledgerApp">
+  <div class="bg-layer" id="ledgerBg" aria-hidden="true"></div>
+
+  <!-- ══════════ 顶栏 ══════════ -->
+  <header class="ledger-top">
+    <a class="back-link" id="backToConsole" href="/" title="返回实时赛控台">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H6M11.5 6 6 12l5.5 6"/></svg>
+      <span>返回赛控台</span>
+    </a>
+    <div class="ledger-brand">
+      <span class="brand-mark" id="brandMark" aria-hidden="true">
+        <svg viewBox="0 0 36 36"><rect x="1" y="1" width="34" height="34" rx="7" fill="#FF5A1F"/><path d="M25.8 12.3A10 10 0 1 0 28.4 20.2v-2.4h-8.6" fill="none" stroke="#111516" stroke-width="3.7" stroke-linecap="square"/><rect x="21" y="16.1" width="10.5" height="2.9" fill="#111516"/><circle cx="29.6" cy="7.6" r="2.2" fill="#BDF03A"/></svg>
+      </span>
+      <div class="brand-copy">
+        <span class="eyebrow">GRIDMIND · CAREER LEDGER</span>
+        <h1>车手生涯档案 <span>/ CAREER LEDGER</span></h1>
+      </div>
+    </div>
+    <div class="ledger-chips" aria-label="生涯档案状态">
+      <span class="lchip lchip--driver" id="hdDriverChip"><span class="lchip-k">当前车手</span><b id="hdDriverName">未选择车手</b></span>
+      <span class="lchip lchip--calib" title="三段识图提示词为通用预置版，建议用实际 F1 25 截图校准后再批量录入">预置识图 · 待截图校准</span>
+      <span class="lchip lchip--vision" id="hdVisionChip" data-state="idle" title="视觉模型与识图服务状态"><i class="ldot" aria-hidden="true"></i><span id="hdVisionText">识图状态检测中</span></span>
+    </div>
+    <div class="ledger-top-actions">
+      <button class="btn btn--ghost" id="openIoBtn" type="button" title="导出车手生涯 / 赛季 / 完整备份，或导入档案包">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4.5 17.5v1.6c0 .5.4.9.9.9h13.2c.5 0 .9-.4.9-.9v-1.6"/></svg>
+        <span>导出 / 导入</span>
+      </button>
+      <button class="btn btn--paper" id="openSettingsBtn" type="button" title="视觉模型、赛后弹窗时机、识图提示词">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h8M17 7h3M4 17h3M12 17h8"/><circle cx="14.5" cy="7" r="2.4"/><circle cx="9.5" cy="17" r="2.4"/></svg>
+        <span>页面设置</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ══════════ 主体 ══════════ -->
+  <div class="ledger-body">
+    <aside class="driver-rail" aria-label="车手名册">
+      <div class="rail-head">
+        <div>
+          <span class="eyebrow">DRIVER ROSTER</span>
+          <h2>车手名册 <span class="count-pill" id="driverCount">0</span></h2>
+        </div>
+        <button class="rail-add" id="newDriverBtn" type="button" title="新建车手档案（切换当前车手会重置实时对话）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>新建</span>
+        </button>
+      </div>
+      <div class="driver-list" id="driverList" role="list" aria-label="车手档案列表"></div>
+      <div class="rail-foot">
+        <div class="archivist-card">
+          <span class="archivist-avatar" id="archivistAvatar" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13a8 8 0 0 1 16 0"/><rect x="3" y="12" width="4" height="7" rx="1.6"/><rect x="17" y="12" width="4" height="7" rx="1.6"/><path d="M19 19a4 4 0 0 1-4 3.2h-2"/></svg>
+          </span>
+          <div>
+            <b>档案官 · LEDGER KEEPER</b>
+            <p>截图识别前请核对置信度与不确定项；识图只写入生涯档案，不会改动实时遥测或对话。</p>
+          </div>
+        </div>
+        <div class="rail-meta"><span>GRIDMIND · CAREER LEDGER</span><span>本地档案 · 仅存本机</span></div>
+      </div>
+    </aside>
+
+    <main class="workspace" id="workspace" tabindex="-1" aria-label="车手生涯工作区">
+      <div class="ws-loading" id="wsLoading">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>正在读取车手生涯档案…</span>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- ══════════ 页面设置与档案抽屉 ══════════ -->
+<div class="drawer-root" id="drawerRoot" hidden>
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="drawer" id="drawerPanel" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+    <header class="drawer-head">
+      <div>
+        <span class="eyebrow">LEDGER SETTINGS &amp; ARCHIVE</span>
+        <h2 id="drawerTitle">页面设置与档案</h2>
+      </div>
+      <button class="icon-btn" id="drawerClose" type="button" aria-label="关闭页面设置" title="关闭（Esc）">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <div class="drawer-tabs" id="drawerTabs" role="tablist" aria-label="设置分类">
+      <button class="dtab is-active" type="button" role="tab" id="dtabBtn-vision" data-dtab="vision" aria-selected="true" aria-controls="dpanel-vision" tabindex="0"><span>01</span><b>识图与提醒</b><small>视觉模型 · 弹窗时机</small></button>
+      <button class="dtab" type="button" role="tab" id="dtabBtn-prompts" data-dtab="prompts" aria-selected="false" aria-controls="dpanel-prompts" tabindex="-1"><span>02</span><b>识图提示词</b><small>三段预置 · 可编辑</small></button>
+      <button class="dtab" type="button" role="tab" id="dtabBtn-io" data-dtab="io" aria-selected="false" aria-controls="dpanel-io" tabindex="-1"><span>03</span><b>导出与导入</b><small>生涯 · 赛季 · 备份</small></button>
+    </div>
+
+    <div class="drawer-body" id="drawerBody">
+      <!-- 01 识图与提醒 -->
+      <section class="dpanel is-active" id="dpanel-vision" role="tabpanel" aria-labelledby="dtabBtn-vision" data-dpanel="vision">
+        <div class="dintro">
+          <h3>识图与赛后提醒</h3>
+          <p>识图是独立于实时对话的隔离请求：不会把实时赛况、语音或聊天记录发给视觉模型，只发送你选择的截图与对应类型的识图提示词。</p>
+        </div>
+
+        <div class="ld-warning" role="note">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 20h18.4L12 4Z"/><path d="M12 10v4.5M12 17.2v.3"/></svg>
+          <div>
+            <b>建议使用支持图像识别的多模态 API，否则识图不可用；实时语音仍可用。</b>
+            <span>图片会发送到你配置的 API 并消耗额度。文字模型即使能聊天，也未必能看懂截图。</span>
+          </div>
+        </div>
+
+        <div class="vision-status-card" id="drawerVisionStatus" data-state="idle">
+          <i class="ldot" aria-hidden="true"></i>
+          <div><b id="drawerVisionTitle">识图状态检测中</b><p id="drawerVisionText">正在读取后端视觉服务状态…</p></div>
+        </div>
+
+        <div class="fset">
+          <div class="fset-title">视觉模型 <small>VISION MODEL</small></div>
+          <div class="field">
+            <label class="field-label" for="visionModelInput"><span>视觉模型名称</span><small>留空沿用主模型</small></label>
+            <input class="input" id="visionModelInput" type="text" maxlength="240" placeholder="例如：gpt-4o-mini / qwen-vl-max / gemini-2.0-flash" spellcheck="false" autocomplete="off">
+            <span class="field-hint">与主模型共用同一 <b>Base URL</b> 与 <b>API Key</b>（在赛控台「设置 → AI 模型」中配置），这里只指定模型名称。<span id="visionModelHint">留空时沿用主模型。</span></span>
+          </div>
+          <div class="field">
+            <label class="field-label" for="thinkingModeInput"><span>模型思考档位</span><small>实时对话、测试与识图共用</small></label>
+            <select class="input select" id="thinkingModeInput" aria-label="模型思考档位">
+              <option value="auto">自动 · DeepSeek 官方关闭思考，其他接口不传</option>
+              <option value="off">关闭思考 · 最低延迟与费用（thinking disabled）</option>
+              <option value="low">低档思考 · reasoning_effort = low</option>
+              <option value="high">高档思考 · reasoning_effort = high（官方默认）</option>
+              <option value="max">最高档思考 · reasoning_effort = max（最慢、最耗）</option>
+            </select>
+            <span class="field-hint"><b>自动</b>只对 DeepSeek 官方域名（<code>api.deepseek.com</code>）显式关闭思考，其他接口不附加专属字段；手动选择会发送 <code>thinking</code> / <code>reasoning_effort</code>，识图和实时对话都会沿用。高档/最高档响应更慢且消耗更多 token；思考开启时官方会忽略温度参数。</span>
+          </div>
+          <div class="field-actions">
+            <button class="btn btn--orange" id="saveVisionBtn" type="button">保存视觉模型与思考档位</button>
+            <span class="inline-status" id="visionSaveState" role="status"></span>
+          </div>
+        </div>
+
+        <div class="fset">
+          <div class="fset-title">赛后弹窗时机 <small>POST-RACE NOTICE</small></div>
+          <div class="choice-grid" id="notifyModeGroup" role="radiogroup" aria-label="赛后弹窗时机">
+            <label class="choice-card">
+              <input type="radio" name="notify_mode" value="race_only">
+              <span class="choice-ui"><b>只在正赛结束弹出</b><small>正赛结束后在赛控台右下角提醒归档；练习、排位与冲刺赛不自动弹出。</small></span>
+            </label>
+            <label class="choice-card">
+              <input type="radio" name="notify_mode" value="race_and_sprint">
+              <span class="choice-ui"><b>冲刺赛与正赛结束都弹出</b><small>仅在这两类比赛结束时提醒；练习赛与排位赛从不自动弹出。</small></span>
+            </label>
+          </div>
+          <p class="field-hint">提醒只是右下角滑入的小窗，不会抢占焦点，也不会自动打开生涯档案；确认关闭后，同一场比赛不会再次提醒。</p>
+          <div class="field-actions">
+            <button class="btn btn--orange" id="saveNotifyBtn" type="button">保存提醒设置</button>
+            <span class="inline-status" id="notifySaveState" role="status"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 02 提示词 -->
+      <section class="dpanel" id="dpanel-prompts" role="tabpanel" aria-labelledby="dtabBtn-prompts" data-dpanel="prompts" hidden>
+        <div class="dintro">
+          <h3>三段识图提示词 <small>预置版 · 待用实际 F1 25 截图校准</small></h3>
+          <p>分别控制年度积分榜、赛车性能、分站成绩三类截图的抄录口径。固定 JSON 输出协议由后端自动追加且不可覆盖；修改后逐段保存，立即对下一次识图生效。</p>
+        </div>
+
+        <div class="prompt-card" data-prompt-card="standings">
+          <div class="prompt-head">
+            <div><span class="eyebrow">SEASON STANDINGS</span><h4>年度积分榜 · 识图提示词</h4></div>
+            <span class="prompt-badge" id="promptBadge-standings" data-state="saved">已保存</span>
+          </div>
+          <textarea class="prompt-area" id="promptInput-standings" spellcheck="false" aria-label="年度积分榜识图提示词"></textarea>
+          <div class="prompt-foot">
+            <span><b id="promptCount-standings">0</b> 字符</span>
+            <div class="prompt-actions"><button class="btn btn--ghost btn--sm" type="button" data-prompt-save="standings">保存本段</button></div>
+          </div>
+        </div>
+
+        <div class="prompt-card" data-prompt-card="performance">
+          <div class="prompt-head">
+            <div><span class="eyebrow">CAR PERFORMANCE</span><h4>赛车性能 · 识图提示词</h4></div>
+            <span class="prompt-badge" id="promptBadge-performance" data-state="saved">已保存</span>
+          </div>
+          <textarea class="prompt-area" id="promptInput-performance" spellcheck="false" aria-label="赛车性能识图提示词"></textarea>
+          <div class="prompt-foot">
+            <span><b id="promptCount-performance">0</b> 字符</span>
+            <div class="prompt-actions"><button class="btn btn--ghost btn--sm" type="button" data-prompt-save="performance">保存本段</button></div>
+          </div>
+        </div>
+
+        <div class="prompt-card" data-prompt-card="race_result">
+          <div class="prompt-head">
+            <div><span class="eyebrow">RACE RESULT</span><h4>分站成绩 · 识图提示词</h4></div>
+            <span class="prompt-badge" id="promptBadge-race_result" data-state="saved">已保存</span>
+          </div>
+          <textarea class="prompt-area" id="promptInput-race_result" spellcheck="false" aria-label="分站成绩识图提示词"></textarea>
+          <div class="prompt-foot">
+            <span><b id="promptCount-race_result">0</b> 字符</span>
+            <div class="prompt-actions"><button class="btn btn--ghost btn--sm" type="button" data-prompt-save="race_result">保存本段</button></div>
+          </div>
+        </div>
+
+        <div class="prompt-reset-row">
+          <div><b>恢复全部默认识图提示词</b><small>调用后端重置接口，将三段提示词一起恢复为预置版并回填；未保存的提示词修改会被覆盖。</small></div>
+          <button class="btn btn--danger" id="resetVisionPromptsBtn" type="button">恢复全部默认</button>
+        </div>
+      </section>
+
+      <!-- 03 导出与导入 -->
+      <section class="dpanel" id="dpanel-io" role="tabpanel" aria-labelledby="dtabBtn-io" data-dpanel="io" hidden>
+        <div class="dintro">
+          <h3>导出与导入</h3>
+          <p>导出为 ZIP 档案包，可用于换机迁移或本地备份。所有导入文件只在本机由后端校验；类型不匹配或损坏的包会被拒绝，不会破坏现有数据。</p>
+        </div>
+
+        <div class="fset">
+          <div class="fset-title">导出档案 <small>EXPORT</small></div>
+          <div class="io-row">
+            <div><b>导出当前车手生涯</b><small id="ioCareerHint">包含该车手全部赛季、文档与截图证据（.gmcareer.zip）。</small></div>
+            <button class="btn btn--ghost" id="exportCareerBtn" type="button">导出车手生涯</button>
+          </div>
+          <div class="io-row">
+            <div><b>导出当前选中的赛季</b><small id="ioSeasonHint">只导出所选赛季、分站与截图证据（.gmseason.zip）。</small></div>
+            <button class="btn btn--ghost" id="exportSeasonBtn" type="button">导出当前赛季</button>
+          </div>
+          <div class="io-row io-row--warn">
+            <div><b>导出完整备份</b><small>包含全部设置、API Key、车手档案、截图证据与自定义素材（.gmbak.zip）。文件含敏感凭据，请妥善保管。</small></div>
+            <button class="btn btn--ghost" id="exportBackupBtn" type="button">导出完整备份</button>
+          </div>
+        </div>
+
+        <div class="fset">
+          <div class="fset-title">导入档案包 <small>IMPORT</small></div>
+          <div class="io-row">
+            <div><b>导入车手生涯包</b><small>从 .gmcareer.zip 新建一个车手档案并切换过去，不覆盖已有档案；实时对话会重置为新车手的独立历史。</small></div>
+            <button class="btn btn--ghost" id="importCareerBtn" type="button">导入生涯包</button>
+            <input type="file" id="importCareerInput" accept=".zip,.gmcareer.zip" hidden aria-hidden="true" tabindex="-1">
+          </div>
+          <div class="io-row">
+            <div><b>导入单赛季包</b><small id="ioSeasonImportHint">把 .gmseason.zip 作为新赛季复制到当前选中的车手档案；导入前请先在左侧选好目标车手。</small></div>
+            <button class="btn btn--ghost" id="importSeasonBtn" type="button">导入赛季包</button>
+            <input type="file" id="importSeasonInput" accept=".zip,.gmseason.zip" hidden aria-hidden="true" tabindex="-1">
+          </div>
+          <div class="io-row io-row--danger">
+            <div><b>导入完整备份（高风险）</b><small><b>会替换本机全部设置、车手生涯、证据与自定义素材（包含 API Key 等敏感配置）</b>；导入成功后界面会自动重新加载。建议先导出当前完整备份。</small></div>
+            <button class="btn btn--danger" id="importBackupBtn" type="button">导入完整备份</button>
+            <input type="file" id="importBackupInput" accept=".zip,.gmbak.zip" hidden aria-hidden="true" tabindex="-1">
+          </div>
+        </div>
+
+        <p class="io-footnote">所有导入 input 均为隐藏文件选择器；选定文件后才会读取并提交。完整备份导入需要二次确认。</p>
+      </section>
+    </div>
+    <footer class="drawer-foot">
+      <span>生涯档案修改会立即对下一次 AI 对话生效</span>
+      <button class="btn btn--ghost btn--sm" id="drawerCloseFoot" type="button">关闭</button>
+    </footer>
+  </aside>
+</div>
+
+<!-- ══════════ 通用表单弹窗（车手 / 赛季 / 分站） ══════════ -->
+<div class="form-root" id="formRoot" hidden>
+  <div class="form-backdrop" id="formBackdrop"></div>
+  <section class="form-box" id="formBox" role="dialog" aria-modal="true" aria-labelledby="formTitle">
+    <span class="eyebrow" id="formKicker">EDIT RECORD</span>
+    <h2 id="formTitle">编辑</h2>
+    <p class="form-sub" id="formSub"></p>
+    <form id="recordForm" novalidate autocomplete="off">
+      <div class="form-fields" id="formFields"></div>
+      <p class="form-error" id="formError" role="alert" hidden></p>
+      <div class="form-actions">
+        <button class="btn btn--ghost" id="formCancel" type="button">取消</button>
+        <button class="btn btn--orange" id="formSubmit" type="submit">保存</button>
+      </div>
+    </form>
+  </section>
+</div>
+
+<!-- ══════════ 识图工作台 ══════════ -->
+<div class="modal-root" id="visionRoot" hidden>
+  <div class="modal-backdrop" id="visionBackdrop"></div>
+  <section class="vision-box" id="visionBox" role="dialog" aria-modal="true" aria-labelledby="visionTitle">
+    <header class="vision-head">
+      <div>
+        <span class="eyebrow">SCREENSHOT RECOGNITION · ISOLATED VISION CALL</span>
+        <h2 id="visionTitle">添加截图并识别</h2>
+        <p id="visionSubtitle">年度积分榜</p>
+      </div>
+      <button class="icon-btn" id="visionCloseBtn" type="button" aria-label="关闭识图工作台" title="关闭（识别进行中时会转入后台继续）">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+
+    <div class="vision-body">
+      <div class="vision-left">
+        <div class="ld-warning ld-warning--compact" role="note">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 20h18.4L12 4Z"/><path d="M12 10v4.5M12 17.2v.3"/></svg>
+          <div>
+            <b>建议使用支持图像识别的多模态 API，否则识图不可用；实时语音仍可用。</b>
+            <span>PNG/JPG/WebP，一次最多 20 张；截图将发送到你配置的视觉 API，会消耗额度。</span>
+          </div>
+        </div>
+
+        <div class="vision-state" id="visionStateBox" data-state="idle"><i class="ldot" aria-hidden="true"></i><span id="visionStateText">正在检测识图服务…</span></div>
+
+        <div class="dropzone" id="visionDropzone" role="button" tabindex="0" aria-label="点击选择或拖拽截图到此处">
+          <input type="file" id="visionFileInput" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" multiple hidden aria-hidden="true" tabindex="-1">
+          <span class="drop-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7.5 8.5 12 4l4.5 4.5M4 16.5v2.2A1.3 1.3 0 0 0 5.3 20h13.4a1.3 1.3 0 0 0 1.3-1.3v-2.2"/></svg>
+          </span>
+          <b>拖拽截图到这里，或点击选择文件</b>
+          <small>PNG/JPG/WebP · 单张 ≤15MB · 最多 20 张 · 支持滚动长截图分批添加</small>
+          <span class="drop-cta">选择截图</span>
+        </div>
+
+        <div class="file-head">
+          <span class="field-label"><span>已选截图</span><small><b id="visionFileCount">0</b> / 20 张 · 共 <b id="visionFileSize">0 KB</b></small></span>
+          <button class="link-btn" id="visionClearFiles" type="button">清空已选</button>
+        </div>
+        <div class="file-grid" id="visionFileGrid" aria-live="polite"></div>
+        <p class="vision-note">失败不会丢弃已选文件，可直接重试；识别期间会锁定提交按钮防止重复提交。成功后自动写入档案并刷新，可继续使用“快捷编辑”校对。</p>
+      </div>
+
+      <div class="vision-right">
+        <div class="prompt-head">
+          <div>
+            <span class="eyebrow">EXTRACTION PROMPT</span>
+            <h3>识图提示词 <small id="visionPromptType">年度积分榜</small></h3>
+          </div>
+          <span class="prompt-badge" id="visionPromptBadge" data-state="saved">已保存</span>
+        </div>
+        <p class="prompt-note">预置版 · 待用实际 F1 25 截图校准。固定 JSON 输出协议由后端自动追加且不可覆盖；此处只编辑内容提示词。</p>
+        <textarea class="prompt-area prompt-area--modal" id="visionPromptInput" spellcheck="false" aria-label="当前类型的识图提示词"></textarea>
+        <div class="prompt-foot">
+          <span><b id="visionPromptCount">0</b> 字符 · 修改后点击“保存提示词”</span>
+          <div class="prompt-actions">
+            <button class="btn btn--ghost btn--sm" id="visionPromptResetBtn" type="button">恢复全部默认</button>
+            <button class="btn btn--ghost btn--sm" id="visionPromptSaveBtn" type="button">保存提示词</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <footer class="vision-foot">
+      <div class="vision-job" id="visionJobBox" data-state="idle">
+        <i class="ldot" aria-hidden="true"></i>
+        <div><b id="visionJobTitle">等待添加截图</b><p id="visionJobDetail">选择截图后点击“开始识别”。</p></div>
+      </div>
+      <div class="vision-actions">
+        <button class="btn btn--ghost" id="visionCancelBtn" type="button">关闭</button>
+        <button class="btn btn--orange" id="visionSubmitBtn" type="button" disabled>开始识别</button>
+      </div>
+    </footer>
+  </section>
+</div>
+
+<!-- ══════════ 确认弹窗 ══════════ -->
+<div class="confirm-root" id="confirmRoot" hidden>
+  <div class="confirm-backdrop" id="confirmBackdrop"></div>
+  <section class="confirm-box" id="confirmBox" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+    <span class="confirm-kicker" id="confirmKicker">PLEASE CONFIRM</span>
+    <h3 id="confirmTitle">确认操作？</h3>
+    <p id="confirmText"></p>
+    <div class="confirm-actions">
+      <button class="btn btn--ghost" id="confirmCancel" type="button">取消</button>
+      <button class="btn btn--orange" id="confirmOk" type="button">确认</button>
+    </div>
+  </section>
+</div>
+
+<div class="toasts" id="toastStack" aria-live="polite" aria-atomic="false"></div>
+</body>
+</html>
