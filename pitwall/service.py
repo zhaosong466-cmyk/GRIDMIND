@@ -12,7 +12,14 @@ from collections import deque
 from typing import Any, Awaitable, Callable
 
 from . import __version__
-from .ai.client import CONNECTION_PROBE, LLMError, LLMSettings, OpenAICompatClient
+from .ai.client import (
+    CONNECTION_PROBE,
+    LLMError,
+    LLMSettings,
+    OpenAICompatClient,
+    effective_max_tokens,
+    reasoning_token_reserve,
+)
 from .ai.context import build_messages
 from .ai.prompt import DEFAULT_SYSTEM_PROMPT
 from .ai.rules import sanitize_response
@@ -625,6 +632,9 @@ class EngineerService:
         speak_buffer = ""
         msg = next((m for m in self.messages if m.get("id") == msg_id), None)
         status_ok = True
+        thinking_mode_used = ""
+        reasoning_reserved = 0
+        completion_budget: int | None = None
         try:
             if direct_text is not None:
                 async def _direct_stream():
@@ -655,6 +665,9 @@ class EngineerService:
                 )
                 client = OpenAICompatClient(settings)
                 max_tokens = min(int(settings.max_tokens), int(gear_cfg["max_tokens"]))
+                thinking_mode_used = settings.thinking_mode
+                reasoning_reserved = reasoning_token_reserve(settings.thinking_mode, settings.base_url)
+                completion_budget = effective_max_tokens(max_tokens, settings.thinking_mode, settings.base_url)
                 stream = client.stream(messages, max_tokens=max_tokens, temperature=settings.temperature)
             async for delta in stream:
                 if generation != self._generation or self._closing:
@@ -696,12 +709,27 @@ class EngineerService:
             self._enqueue_speech(safe_pieces, generation)
             full = full.strip()
             if msg is not None:
-                msg["text"] = full or "（模型没有返回可见内容，请重试或换一个模型。）"
+                if full:
+                    msg["text"] = full
+                elif direct_text is not None:
+                    msg["text"] = "（本轮内部计时播报没有可播报的内容。）"
+                elif reasoning_reserved > 0:
+                    msg["text"] = (
+                        f"（模型没有返回可见答案：思考档位「{thinking_mode_used}」的推理内容可能占满了输出预算。"
+                        f"已为推理预留 {reasoning_reserved} tokens、本次上限 {completion_budget}；"
+                        "若仍为空，请降低思考档位或在「设置 → AI 模型」提高最大输出 tokens 后重试。）"
+                    )
+                else:
+                    msg["text"] = "（模型没有返回可见内容，请检查模型是否支持流式输出，或重试/换一个模型。）"
                 msg["pending"] = False
                 msg["meta"]["latency_ms"] = int((time.perf_counter() - started) * 1000)
                 msg["meta"]["first_token_ms"] = first_delta_ms
                 msg["meta"]["mock"] = self.mock
                 msg["meta"]["rules_guard"] = list(rule_issues)
+                msg["meta"]["empty_visible"] = not bool(full)
+                if completion_budget is not None:
+                    msg["meta"]["max_tokens_sent"] = completion_budget
+                    msg["meta"]["reasoning_reserve"] = reasoning_reserved
             total_ms = int((time.perf_counter() - started) * 1000)
             if self.mock:
                 self._last_api_latency_ms = total_ms

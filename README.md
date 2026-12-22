@@ -1,6 +1,6 @@
 # GRIDMIND · F1 25 AI 实时比赛工程师
 
-> **v1.0.0 正式版 · 2026-12-22**  
+> **v1.0.1 正式版 · 2026-12-22**  
 > **F1 25 · AI RACE ENGINEER / 实时比赛工程师兼策略总监**  
 > 独立、免费开源的 Windows 桌面伴随应用：被动读取游戏 UDP 遥测 → 本地理解赛况 → 可配置的 OpenAI 兼容大模型流式回答 → 本地语音播报与可打断实时对话。  
 > 本工具只给建议，不操作赛车、不修改游戏本体、不读取游戏内存。所有依赖、模型、缓存、日志与配置都在本机工程目录；Git 仓库只含源码、测试与公开文档，不含模型二进制、API Key 或个人数据。
@@ -13,7 +13,7 @@
 ### 1.1 正常使用（真实游戏 + 你选择的模型 API）
 
 双击 **[start_gridmind.bat](<start_gridmind.bat>)**。  
-应用会启动工作区内置的本地服务，并用系统已有的 Microsoft Edge 以独立 `--app` 窗口打开赛控台（不会改动系统安装）。首次启动约需几秒加载本地语音模型。
+应用会启动项目目录内置的本地服务，并用系统已有的 Microsoft Edge 以独立 `--app` 窗口打开赛控台（不会改动系统安装）。首次启动约需几秒加载本地语音模型。
 
 1. 打开右上角 **设置 → AI 模型**：填写你的 OpenAI 兼容接口 `Base URL`、`模型名`、`API Key`；保存后可点 **测试连接**。
 2. 确认 F1 25 已开启 UDP 遥测输出（见 1.3）。
@@ -211,6 +211,7 @@ F1 25 ──UDP 2025──▶ 纯 Python 解析(16包/21事件) ──▶ RaceSt
 
 ## 5. 配置、隐私、费用与安全
 
+- **本机接口防跨站**：本地 HTTP 写接口（设置、动作、导入、生涯/识图/素材上传等）和 WebSocket 只接受本机 `Host` 与同源 `Origin`；JSON 接口强制 `Content-Type: application/json`，导入要求 `application/zip`，上传要求 `multipart/form-data`。这样即使浏览任意网页，网页也无法用简单的表单/`text/plain` POST 偷改 `llm_base_url` 或窃取 API Key；同时校验 `Sec-Fetch-Site`、拒绝 DNS 重绑定 Host。命令行调用本地接口需显式带同源 `Origin` 与正确 Content-Type。
 - **公开源码不包含个人配置**：仓库没有 `data/`、`logs/`、`.cache/`、`models/` 或 `.venv/`。首次运行会在本机创建 `data/config.json`；模型 API Key 只保存在该文件，界面只回显掩码 `••••••••`，不写入源码、不写日志。删除该文件可恢复默认设置。
 - **本机优先**：车手档案在 `data/careers/`，上传的截图证据在 `data/evidence/`，自定义头像/Logo/背景/提示音在 `data/assets/`，均为本地文件。上传识图截图时图片会发送给你配置的模型 API；请确认服务商条款与隐私政策。
 - **模型 API**：只有你发起需要模型的请求时，才会把问题、压缩后的赛况摘要、近期对话、提示词/规则发给你填写的 Base URL。模型/价格/余额问题会在界面显示友好错误（如 401 Key 无效、402 余额不足、429 限流）。默认演示/零成本模式使用本地模拟回复，不请求外部 API。
@@ -240,7 +241,7 @@ F1 25 ──UDP 2025──▶ 纯 Python 解析(16包/21事件) ──▶ RaceSt
 | [pitwall/audio/chime.py](<pitwall/audio/chime.py>) | 原创合成的无线电开场/收尾提示音 |
 | [pitwall/audio/engine.py](<pitwall/audio/engine.py>) | PTT/VAD/回声感知打断、播放队列、全局热键、设备与云端 ASR 回退 |
 | [pitwall/static/](<pitwall/static>) | 无构建、无 CDN 的纯 HTML/CSS/JS 中文赛控台（暖白计时纸+石墨+信号橙） |
-| [tests/](<tests>) | 152 个测试：解析、状态触发、AI 客户端、规则护栏与情绪支持、音频组件与提示音、生涯档案/识图/素材管护、思考档位映射与传参 |
+| [tests/](<tests>) | 167 个测试：解析、状态触发、AI 客户端、规则护栏与情绪支持、音频组件与提示音、生涯档案/识图/素材管护、思考档位映射与传参 |
 | [tools/download_models.py](<tools/download_models.py>) / [tools/fetch_wheel.py](<tools/fetch_wheel.py>) | 可复现的模型/大 wheel 下载工具（支持断点续传；下载模型后才启用本地语音） |
 | `models/` | 不随仓库分发；使用 `tools/download_models.py` 下载到本机：Piper 中文/英文女声各约 63 MB，faster-whisper small int8 约 487 MB |
 | `.venv/`、`.cache/`、`logs/`、`data/` | 本机运行状态，已在 `.gitignore` 排除；`data/` 保留个人设置/档案/素材，删除会丢失本机配置 |
@@ -271,7 +272,7 @@ python -m venv .venv
 | `llm_base_url` / `llm_model` | `https://api.deepseek.com` / `deepseek-flash` | 任意 OpenAI 兼容接口与模型名；默认值为 DeepSeek 官方 V4.1 Flash |
 | `thinking_mode` | `auto` | 思考档位：`auto`/`off`/`low`/`high`/`max`；自动模式仅对 DeepSeek 官方域名关闭思考，其他接口不附加字段；可在赛控台「设置 → AI 模型」或生涯页「页面设置」调整，实时对话/测试/识图共用 |
 | `llm_api_key` | 空 | 用户自填；本地保存、界面掩码、日志不输出 |
-| `llm_temperature` / `llm_max_tokens` / `llm_timeout_s` | 0.35 / 512 / 35 | 上限受档位进一步限制（精简120/标准280/详尽560 与设置较小值） |
+| `llm_temperature` / `llm_max_tokens` / `llm_timeout_s` | 0.35 / 512 / 35 | 可见回答上限受档位进一步限制（精简120/标准280/详尽560 与设置较小值）。显式开启思考时自动额外预留隐藏推理预算：low +512 / high +1024 / max +2048 tokens，总上限 8192；`auto`/`off` 不加。 |
 | `gear` | `standard` | `concise` / `standard` / `detailed` |
 | `proactive_enabled` / `proactive_cooldown_s` | true / 14 s | 主动触发开关与基准冷却；档位再按 1.8× / 1.0× / 0.55× 调整，且有每分钟上限 |
 | `mic_mode` / `ptt_key` | `push_to_talk` / `F9` | 可切 `always_on`；按键支持字母、数字、F1–F24、Space 等，规范如 `F9`、`x`、`Space` |
@@ -293,7 +294,7 @@ python -m venv .venv
 
 ### 8.1 自动验证与冒烟
 
-- **152 项 pytest 自动化测试全部通过**：覆盖 F1 25 format 2025 的 16 类包/21 类事件解析、状态机与触发、会话语义/排位分段与 Q3 排名、出站交通条件与隐藏规则口吻、2025 规则护栏、AI 客户端流式与错误映射、双语本地 TTS/ASR 分段、提示音/确认语 FIFO、车手生涯/识图校验/备份、手柄映射与配置持久化。
+- **167 项 pytest 自动化测试全部通过**：覆盖 F1 25 format 2025 的 16 类包/21 类事件解析、状态机与触发、会话语义/排位分段与 Q3 排名、出站交通条件与隐藏规则口吻、2025 规则护栏、AI 客户端流式与错误映射及思考预算、双语本地 TTS/ASR 分段、提示音/确认语 FIFO、车手生涯/识图校验/备份、手柄映射与配置持久化；新增本地 HTTP 写接口防护、设置/动作/备份导入与 WebSocket 握手测试、`Config` 专门测试与 CareerStore 公开 API 测试。
 - 本地真实语音链路已测试：中文/英文 Piper 可生成语音，纯英文句可经本地 faster-whisper 正确转写；真实识别的口音/延迟取决于设备和环境。
 - 后端以 `--demo --mock-ai` 做过启动冒烟，语音引擎、本地模型预热、Web UI、演示遥测与设定回显正常；发布前对仓库内容做了密钥/个人数据排除和敏感信息扫描。
 
@@ -308,11 +309,7 @@ python -m venv .venv
 
 ---
 
-*GRIDMIND 是独立第三方伴随工具，与 EA、Codemasters、Formula 1 或 FIA 无隶属/赞助关系。F1 25 及所有相关商标归其权利人所有。*
-
----
-
-## 9. 车手生涯档案、视觉识图与个性化素材（v1.0.0 包含）
+## 9. 车手生涯档案、视觉识图与个性化素材（自 v1.0.0 起包含）
 
 > 定位：实时比赛工程师之外的「长期记忆层」。原始 UDP 仍只描述当前会话；跨赛季积分榜/赛车性能来自玩家上传截图，由多模态大模型在**独立识图请求**中整理，校验后写入固定结构档案。原始对话/识图内部内容不会混入比赛无线电历史。
 
@@ -326,7 +323,7 @@ python -m venv .venv
   - 练习赛/排位赛永不自动弹；红旗等不误当完赛。每场仅弹一次，可关闭。
 
 ### 2. 每车手独立的一份生涯文件
-- `data/careers/<driver_id>.json` 一是该车手所有赛季的唯一长期档案；不同车手各有独立文件与历史。全局 API/语音/界面配置仍在 `data/config.json`，二者分开。
+- `data/careers/<driver_id>.json` 是该车手所有赛季的唯一长期档案；不同车手各有独立文件与历史。全局 API/语音/界面配置仍在 `data/config.json`，二者分开。
 - 生涯页可新建、切换、编辑、删除车手。切换车手后实时工程师线程重新开始，并从下一次模型调用起读取该车手档案（隔离，不串用前一车手记忆）。
 - 每车手可管理多个赛季（年份、名称、系列、车队、状态 active/completed/historical、备注），支持历史赛季、分站和每站成绩；可编辑赛季/分站或删除。分站记录可添加名称、轮次、备注及 `race_result` 成绩文档。
 - **固定结构、受控写入**：AI 不直接写档案。识别结果必须符合固定 JSON 信封：`document_type`、`title`、`period`、`tables[{key,title,columns[{key,label}],rows[{列key: 字符串/数字/null}]}]`、`notes`、`confidence`、`uncertainties`，不允许未知顶层字段、嵌套值或未声明列。不合格结果先在同一次识图请求内修复一次；仍失败则任务报错、旧档案不变。
@@ -338,7 +335,7 @@ python -m venv .venv
 - 生涯页三个上传区：年度积分榜、赛车性能、各分站成绩；支持多选/拖拽、缩略图、移除、进度轮询。每次默认最多20张截图，PNG/JPG/WebP，单张≤15MB、合计≤180MB（超限请分批）；后台每批≤4张/约7MB 自动分批汇总去重。原图以 SHA-256 存在 `data/evidence/<driver_id>/`，仅本地缓存并随导出备份。
 - `prompt_standings`、`prompt_performance`、`prompt_race_result` 为可编辑的预置识图提示词：可查看、改写、保存、恢复默认。每次请求自动追加不可移除的固定 JSON 输出协议。
 - **提示词状态**：三份预置识图提示词为通用 v1.0.0 版本，可在界面查看、编辑和恢复默认；其对具体 F1 25 真实界面和字段的识别效果需按实际截图校准，不夸称对所有游戏 UI 已完全准确。
-- API 设置明显警告：**建议使用支持图像识别的多模态 API/模型；若模型不支持图像输入，识图不可用，但实时遥测、文字/语音对话仍正常。识图会把图片发给所填写的 API 并消耗额度。** 未配置 API 时点击识教会保留文件为上传证据并返回明确错误，不写坏档案。
+- API 设置明显警告：**建议使用支持图像识别的多模态 API/模型；若模型不支持图像输入，识图不可用，但实时遥测、文字/语音对话仍正常。识图会把图片发给所填写的 API 并消耗额度。** 未配置 API 时点击识图会保留文件为上传证据并返回明确错误，不写坏档案。
 
 ### 4. 自定义素材：提示音与主题外观
 - 主页顶栏「素材」弹窗：
@@ -366,9 +363,25 @@ python -m venv .venv
 - 该档位同时作用于实时回答、连接测试、主动提醒、识图请求和流式/非流式请求。官方开启思考时会忽略 `temperature` 等参数；正式接口若以后变更档位映射，以官方文档为准。其余 OpenAI 兼容供应商如不识别 `thinking` 字段，请保持 `auto`。
 - 已用官方文档核对（2026-12-22），并通过单元测试和浏览器实际保存/回显验证。
 
----
+## 更新日志
+
+### v1.0.1 — 2026-12-22
+安全与稳健性更新（根据公开审查逐条核实）：
+- **本地接口防跨站/DNS 重绑定**：所有接口校验回环 Host；写请求和 WebSocket 必须同源 Origin（或同源 Fetch Metadata），拒绝 `null`、异源端口、`cross-site`/`same-site` 来源；JSON 仅接受 `application/json`，导入接受 `application/zip`/`application/octet-stream`，上传接受 `multipart/form-data`。这封堵了网页用 `text/plain` 简单 POST 修改 `llm_base_url` 进而外带 API Key 的路径。
+- **思考档位不再挤掉可见回答**：显式开启思考时在可见回答预算上增加隐藏推理预留（low +512 / high +1024 / max +2048 tokens，总上限 8192）；若仍无可见内容，界面给出与思考/预算相关的明确提示并记录实际发送预算。
+- **配置更稳健**：清除 `_coerce` 不可达分支与重复键；运行期临时覆盖与落盘设置分离，保存其它设置时不再误丢原有保存值；读取损坏配置改用 `logging` 警告。
+- **封装与诊断**：`CareerStore` 新增公开 `active_driver_name`、`delete_attachment`、`reload_index`，`main.py` 不再直接碰 `_lock/_load/_save/_index`；`_ui_payload` 不再静默吞异常；删除 `_on_config_changed` 空分支；修正 README 错别字。
+- 新增 `test_http_security.py`、`test_config.py`、`test_career_public_api.py`，扩展思考预算测试；全量 **167 passed**（无本地模型源码树为 165 passed / 2 skipped）。
+- 说明：`state.py`/`service.py`/`main.py`/`app.js` 的大文件拆分属于大型结构重构，v1.0.1 不冒险改动；multipart 仍在 180MB 上限内整段读入内存，低内存机器请分批上传。
+
+### v1.0.0 — 2026-12-22
+- 首个公开正式版：F1 25 format 2025 UDP 遥测、AI 赛车工程师无线电、双语本地语音、排位即时计时、手柄遥测 PTT、生涯档案与识图、隐私隔离与 MIT 许可证。
 
 ## 许可证与反馈
 
 - 项目代码以 [MIT License](<LICENSE>) 开源；欢迎 Issue / Pull Request。提交前请阅读 [SECURITY.md](<SECURITY.md>)，并确保不附带真实 API Key、`data/` 个人配置、自定义素材或含隐私的截图/日志。
 - F1 25 遥测格式参考见 [docs/reference/](<docs/reference/>)。欢迎据此扩展解析与测试；不要上传游戏本体或未获授权的商业素材。
+
+---
+
+*GRIDMIND 是独立第三方伴随工具，与 EA、Codemasters、Formula 1 或 FIA 无隶属/赞助关系。F1 25 及所有相关商标归其权利人所有。*

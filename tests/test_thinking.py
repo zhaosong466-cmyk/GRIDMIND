@@ -1,10 +1,19 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
 
-from pitwall.ai.client import LLMSettings, OpenAICompatClient, normalize_thinking_mode, thinking_payload
+from pitwall.ai.client import (
+    LLMSettings,
+    MAX_COMPLETION_TOKENS,
+    OpenAICompatClient,
+    effective_max_tokens,
+    normalize_thinking_mode,
+    reasoning_token_reserve,
+    thinking_payload,
+)
 from pitwall.config import Config
 from pitwall.service import EngineerService
 from pitwall.telemetry.state import RaceState
@@ -55,6 +64,11 @@ def test_chat_client_stream_and_complete_payloads_include_thinking(mode: str, ba
             assert payload[key] == value
         if not expect:
             assert "thinking" not in payload and "reasoning_effort" not in payload
+        assert payload["max_tokens"] == effective_max_tokens(64, mode, base)
+        if expect.get("thinking", {}).get("type") == "enabled":
+            assert payload["max_tokens"] > 64  # reasoning headroom added on top of visible budget
+        else:
+            assert payload["max_tokens"] == 64
         assert payload["model"] == "deepseek-flash" and payload["stream"] is stream
     assert client._headers()["Authorization"] == "Bearer sk-test"
 
@@ -77,3 +91,73 @@ def test_config_persists_validates_and_injects_thinking_mode(tmp_path: Path) -> 
     # Defaults for a fresh install should use the fast auto policy.
     fresh = Config(tmp_path / "fresh.json")
     assert fresh.get("thinking_mode") == "auto"
+
+
+def test_reasoning_reserve_and_effective_budget() -> None:
+    assert reasoning_token_reserve("auto", "https://api.deepseek.com") == 0  # official auto = fast/no thinking
+    assert reasoning_token_reserve("auto", "https://gateway.example/v1") == 0
+    assert reasoning_token_reserve("off", "https://api.deepseek.com") == 0
+    assert reasoning_token_reserve("low", "https://api.deepseek.com") == 512
+    assert reasoning_token_reserve("high", "https://api.deepseek.com") == 1024
+    assert reasoning_token_reserve("max", "https://gateway.example/v1") == 2048
+    # Concise 120-token cap no longer starves hidden reasoning in enabled modes.
+    assert effective_max_tokens(120, "low", "https://api.deepseek.com") == 632
+    assert effective_max_tokens(120, "high", "https://api.deepseek.com") == 1144
+    assert effective_max_tokens(120, "max", "https://api.deepseek.com") == 2168
+    assert effective_max_tokens(120, "auto", "https://api.deepseek.com") == 120
+    assert effective_max_tokens(8000, "max", "https://api.deepseek.com") == MAX_COMPLETION_TOKENS
+
+
+def test_thinking_request_gets_headroom_even_in_concise_gear(tmp_path: Path) -> None:
+    cfg = Config(tmp_path / "config.json")
+    cfg.set_runtime("gear", "concise")
+    cfg.set_runtime("llm_base_url", "https://api.deepseek.com")
+    cfg.set_runtime("thinking_mode", "high")
+    svc = EngineerService(cfg, RaceState(), mock=False)
+    settings = svc._llm_settings()  # noqa: SLF001
+    visible = min(settings.max_tokens, 120)
+    client = OpenAICompatClient(settings)
+    payload = client._payload([{"role": "user", "content": "hi"}], stream=True, max_tokens=visible)  # noqa: SLF001
+    assert payload["max_tokens"] == 120 + 1024 and payload["thinking"] == {"type": "enabled"}
+    assert payload["reasoning_effort"] == "high"
+
+
+def test_empty_visible_answer_explains_reasoning_budget_and_reports_sent_tokens(tmp_path: Path, monkeypatch) -> None:
+    import pitwall.service as service_module
+
+    class EmptyVisibleClient:
+        def __init__(self, settings):
+            self.settings = settings
+        async def stream(self, messages, *, max_tokens=None, temperature=None):
+            sent.append({"visible": max_tokens, "payload_max": OpenAICompatClient(self.settings)._payload(messages, stream=True, max_tokens=max_tokens)["max_tokens"]})  # noqa: SLF001
+            if False:
+                yield ""
+
+    sent: list[dict] = []
+    async def run() -> None:
+        cfg = Config(tmp_path / "config.json")
+        cfg.set_runtime("gear", "concise")
+        cfg.set_runtime("mock", False)
+        cfg.set_runtime("llm_base_url", "https://api.deepseek.com")
+        cfg.set_runtime("llm_model", "deepseek-flash")
+        cfg.set_runtime("llm_api_key", "sk-test-thinking")
+        cfg.set_runtime("thinking_mode", "low")
+        cfg.set_runtime("tts_enabled", False)
+        cfg.set_runtime("proactive_enabled", False)
+        svc = EngineerService(cfg, RaceState(), mock=False)
+        await svc.start()
+        try:
+            await svc.submit_text("现在怎么办？", source="text")
+            for _ in range(100):
+                if svc._current_task is None:  # noqa: SLF001
+                    break
+                await asyncio.sleep(0.01)
+            msg = svc.messages[-1]
+            assert msg["meta"]["empty_visible"] is True
+            assert msg["meta"]["reasoning_reserve"] == 512 and msg["meta"]["max_tokens_sent"] == 120 + 512
+            assert "推理内容可能占满了输出预算" in msg["text"] and "降低思考档位" in msg["text"]
+            assert sent == [{"visible": 120, "payload_max": 632}]
+        finally:
+            await svc.shutdown()
+    monkeypatch.setattr(service_module, "OpenAICompatClient", EmptyVisibleClient)
+    asyncio.run(run())

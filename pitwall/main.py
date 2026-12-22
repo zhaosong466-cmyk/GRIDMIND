@@ -22,6 +22,7 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
 
@@ -394,22 +395,87 @@ class GridMindServer:
                 self.loop.create_task(self._setup_transport())
         if self.window is not None and any(k in changed for k in ("overlay_mode", "always_on_top")):
             self.window.apply(overlay=bool(self.config.get("overlay_mode")), topmost=bool(self.config.get("always_on_top")))
-        if "always_on_top" not in changed and self.window is not None and "overlay_mode" in changed:
-            pass
 
     def _ui_payload(self) -> dict[str, Any]:
         state = self.service.ui_state()
         try:
             active = self.store.active_id()
-            drv = next((p["name"] for p in self.store._index["profiles"] if p["id"] == active), None)  # noqa: SLF001
+            drv = self.store.active_driver_name()
             state["career"] = {"active_id": active, "driver_name": drv}
             state["career_notice"] = self.store.notice
             state["custom_assets"] = branding_state(self.config)
             ok, msg = self.vision.ready()
             state["vision"] = {"ready": ok, "model": self.vision.vision_model(), "message": msg}
         except Exception:
-            pass
+            LOG.exception("career/vision status unavailable while building UI state")
+            state.setdefault("career", {"active_id": None, "driver_name": None})
+            state.setdefault("career_notice", None)
+            state.setdefault("custom_assets", {})
+            state.setdefault("vision", {"ready": False, "model": "未知", "message": "状态暂不可用"})
         return state
+
+    def _allowed_local_hosts(self) -> set[str]:
+        """Hostnames this local UI may be reached by; bind-any still exposes loopback only."""
+        hosts = {"127.0.0.1", "localhost", "::1"}
+        bound = str(getattr(self.args, "host", "127.0.0.1") or "").strip().strip("[]").rstrip(".").lower()
+        if bound and bound not in {"0.0.0.0", "::", "*"}:
+            hosts.add(bound)
+        return hosts
+
+    def _host_header_allowed(self, request: web.Request) -> bool:
+        raw = str(request.headers.get("Host") or "").strip()
+        if not raw or "," in raw or " " in raw:
+            return False
+        try:
+            parsed = urlsplit("//" + raw)
+            host = (parsed.hostname or "").rstrip(".").lower()
+            port = parsed.port
+        except ValueError:
+            return False
+        return bool(host in self._allowed_local_hosts() and port == int(self.port))
+
+    def _origin_allowed(self, origin: str) -> bool:
+        raw = str(origin or "").strip()
+        if not raw or raw.lower() == "null":
+            return False
+        try:
+            parsed = urlsplit(raw)
+            host = (parsed.hostname or "").rstrip(".").lower()
+            port = parsed.port
+            port = 80 if port is None and parsed.scheme == "http" else port
+        except ValueError:
+            return False
+        return bool(
+            parsed.scheme == "http" and not parsed.username and not parsed.password
+            and host in self._allowed_local_hosts() and port == int(self.port)
+            and parsed.path in {"", "/"} and not parsed.query and not parsed.fragment
+        )
+
+    @web.middleware
+    async def _local_request_guard(self, request: web.Request, handler: Any) -> web.StreamResponse:
+        """Block cross-site/DNS-rebinding writes to the localhost-only API.
+
+        Fake cross-origin forms can't read responses, but can still POST simple
+        content types to 127.0.0.1. Every write (and WebSocket) therefore needs
+        a loopback Host plus a same-origin Origin (or Fetch Metadata
+        same-origin); JSON routes additionally require application/json.
+        """
+        if not self._host_header_allowed(request):
+            return self._jerr("拒绝非本机 Host 的请求", status=403)
+        origin = request.headers.get("Origin")
+        site = str(request.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if origin is not None and not self._origin_allowed(origin):
+            return self._jerr("拒绝跨站来源请求", status=403)
+        if site == "cross-site" or (site == "same-site" and (request.path.startswith("/api/") or request.path == "/ws")):
+            return self._jerr("拒绝跨站来源请求", status=403)
+        if request.method.upper() not in {"GET", "HEAD", "OPTIONS"} or request.path == "/ws":
+            if origin is None and site != "same-origin":
+                return self._jerr("写请求缺少同源 Origin", status=403)
+        response = await handler(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        return response
 
     def _on_engine_trigger(self, trigger: dict[str, Any]) -> None:
         if trigger.get("code") != "CHQF":
@@ -432,7 +498,7 @@ class GridMindServer:
             LOG.exception("career notice handling failed")
 
     async def _setup_http(self) -> None:
-        app = web.Application(client_max_size=360 * 1024 * 1024)
+        app = web.Application(client_max_size=360 * 1024 * 1024, middlewares=[self._local_request_guard])
         app.router.add_get("/", self._index)
         app.router.add_get("/favicon.ico", self._favicon)
         app.router.add_get("/ws", self._ws_handler)
@@ -517,6 +583,12 @@ class GridMindServer:
         return web.json_response(self._ui_payload(), dumps=_json_dumps)
 
     async def _read_json(self, request: web.Request) -> dict[str, Any]:
+        ctype = str(request.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if ctype != "application/json":
+            raise web.HTTPUnsupportedMediaType(
+                text=_json_dumps({"ok": False, "message": "JSON 接口需要 Content-Type: application/json"}),
+                content_type="application/json",
+            )
         try:
             payload = await request.json()
         except Exception as exc:  # noqa: BLE001
@@ -697,11 +769,7 @@ class GridMindServer:
     async def _api_career_attachment_delete(self, request: web.Request) -> web.Response:
         try:
             b = await self._read_json(request); did = str(b.get("driver_id") or self.store.active_id() or "")
-            with self.store._lock:  # noqa: SLF001
-                c = self.store._load_career(did)  # noqa: SLF001
-                aid = str(b.get("attachment_id") or "")
-                c["attachments"] = [a for a in c["attachments"] if a["id"] != aid]
-                self.store._save_career(c)  # noqa: SLF001
+            self.store.delete_attachment(did, str(b.get("attachment_id") or ""))
             return self._jok(ok=True, message="已移除截图证据记录（本地缓存文件可能保留）", state=self.store.state())
         except CareerError as exc:
             return self._jerr(str(exc))
@@ -712,6 +780,11 @@ class GridMindServer:
         return self._jok(ok=True, message="识图预置提示词已恢复默认", settings=settings)
 
     async def _read_multipart(self, request: web.Request) -> tuple[dict[str, str], list[dict[str, Any]]]:
+        if str(request.headers.get("Content-Type") or "").lower().split(";", 1)[0].strip() != "multipart/form-data":
+            raise web.HTTPUnsupportedMediaType(
+                text=_json_dumps({"ok": False, "message": "上传接口需要 multipart/form-data"}),
+                content_type="application/json",
+            )
         fields: dict[str, str] = {}; files: list[dict[str, Any]] = []
         reader = await request.multipart()
         while True:
@@ -752,6 +825,8 @@ class GridMindServer:
             return self._jok(ok=True, job=job, message=job["message"], state=self.store.state())
         except (CareerError, CareerValidationError, VisionError) as exc:
             return self._jerr(str(exc))
+        except web.HTTPException:
+            raise
         except Exception as exc:  # noqa: BLE001
             LOG.exception("vision upload failed")
             return self._jerr(f"截图提交失败：{type(exc).__name__}: {exc}")
@@ -785,6 +860,8 @@ class GridMindServer:
             return self._jok(ok=True, message="自定义素材已导入并立即生效", settings=settings, assets=branding_state(self.config))
         except (AssetError, CareerError) as exc:
             return self._jerr(str(exc))
+        except web.HTTPException:
+            raise
         except Exception as exc:  # noqa: BLE001
             LOG.exception("asset upload failed")
             return self._jerr(f"素材导入失败：{type(exc).__name__}: {exc}")
@@ -803,6 +880,8 @@ class GridMindServer:
             else:
                 return self._jerr("未知素材槽位")
             self.mark_dirty(); return self._jok(ok=True, message="已恢复默认外观/音效" if not err else err, settings=settings, assets=branding_state(self.config))
+        except web.HTTPException:
+            raise
         except Exception as exc:  # noqa: BLE001
             return self._jerr(str(exc))
 
@@ -830,6 +909,12 @@ class GridMindServer:
     async def _api_import(self, request: web.Request) -> web.Response:
         scope = request.match_info["scope"]
         try:
+            ctype = str(request.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+            if ctype not in {"application/zip", "application/octet-stream"}:
+                raise web.HTTPUnsupportedMediaType(
+                    text=_json_dumps({"ok": False, "message": "导入接口需要 application/zip"}),
+                    content_type="application/json",
+                )
             raw = await request.read()
             if len(raw) > 360 * 1024 * 1024: raise CareerError("导入文件过大")
             result = await asyncio.to_thread(self.store.import_bundle, raw, expected_scope=scope)
@@ -843,7 +928,7 @@ class GridMindServer:
                 self._on_config_changed(changed)
                 # Content-addressed custom assets are restored with the files;
                 # re-read config already contains their mapping.
-                self.store._load_index()  # noqa: SLF001
+                self.store.reload_index()
                 await self.service.clear_chat()
                 result["reload_required"] = True
             elif scope == "career":
@@ -855,6 +940,8 @@ class GridMindServer:
             return self._jok(**result)
         except (CareerError, CareerValidationError, ValueError, KeyError) as exc:
             return self._jerr(str(exc))
+        except web.HTTPException:
+            raise
         except Exception as exc:  # noqa: BLE001
             LOG.exception("import failed")
             return self._jerr(f"导入失败：{type(exc).__name__}: {exc}")

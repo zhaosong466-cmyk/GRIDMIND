@@ -37,6 +37,12 @@ THINKING_MODE_LABELS = {
     "max": "最高档思考",
 }
 
+# Reasoning-capable OpenAI-compatible models often count hidden reasoning
+# tokens inside max_tokens. Reserve headroom on top of the requested visible
+# answer budget; never let concise=120 starve a thinking response.
+REASONING_TOKEN_RESERVE = {"low": 512, "high": 1024, "max": 2048}
+MAX_COMPLETION_TOKENS = 8192
+
 
 def normalize_thinking_mode(value: Any) -> str:
     text = str(value or "auto").strip().lower()
@@ -68,6 +74,24 @@ def thinking_payload(mode: Any, base_url: str) -> dict[str, Any]:
     if normalized in {"low", "high", "max"}:
         return {"thinking": {"type": "enabled"}, "reasoning_effort": normalized}
     return {}
+
+
+def reasoning_token_reserve(mode: Any, base_url: str) -> int:
+    """Extra completion tokens reserved when thinking is actually enabled."""
+    payload = thinking_payload(mode, base_url)
+    if not isinstance(payload.get("thinking"), dict) or payload["thinking"].get("type") != "enabled":
+        return 0
+    normalized = normalize_thinking_mode(mode)
+    return int(REASONING_TOKEN_RESERVE.get(normalized, 1024))
+
+
+def effective_max_tokens(requested_visible: int, mode: Any, base_url: str) -> int:
+    """Visible answer budget + reasoning headroom, bounded for provider safety."""
+    try:
+        visible = max(1, int(requested_visible))
+    except (TypeError, ValueError):
+        visible = 300
+    return min(MAX_COMPLETION_TOKENS, visible + reasoning_token_reserve(mode, base_url))
 
 
 _STATUS_HINTS = {
@@ -145,11 +169,12 @@ class OpenAICompatClient:
         return headers
 
     def _payload(self, messages: list[dict[str, str]], *, stream: bool, max_tokens: int | None = None) -> dict[str, Any]:
+        visible_budget = int(max_tokens or self.settings.max_tokens)
         payload: dict[str, Any] = {
             "model": self.settings.model.strip(),
             "messages": messages,
             "temperature": float(self.settings.temperature),
-            "max_tokens": int(max_tokens or self.settings.max_tokens),
+            "max_tokens": effective_max_tokens(visible_budget, self.settings.thinking_mode, self.settings.base_url),
             "stream": stream,
         }
         payload.update(thinking_payload(self.settings.thinking_mode, self.settings.base_url))

@@ -387,6 +387,18 @@ class CareerStore:
         with self._lock:
             return self._index.get("active_id")
 
+    def active_driver_name(self) -> str | None:
+        """Display name for the active profile (public state query, never touches disk)."""
+        with self._lock:
+            active = self._index.get("active_id")
+            return next((p.get("name") for p in self._index.get("profiles", []) if p.get("id") == active), None)
+
+    def reload_index(self) -> None:
+        """Re-read the on-disk index after a full backup restore replaced it."""
+        with self._lock:
+            self._load_index()
+            self.notice = None
+
     def update_driver(self, driver_id: str, patch: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
             data = self._load_career(driver_id)
@@ -581,6 +593,17 @@ class CareerStore:
             if attachment_ids:
                 self._save_career(data, touch=False)
             return copy.deepcopy(merged)
+
+    def delete_attachment(self, driver_id: str, attachment_id: str) -> bool:
+        """Remove one evidence record from a driver's archive atomically; return whether it existed."""
+        with self._lock:
+            data = self._load_career(driver_id)
+            before = len(data["attachments"])
+            data["attachments"] = [a for a in data["attachments"] if a.get("id") != attachment_id]
+            if len(data["attachments"]) == before:
+                return False
+            self._save_career(data)
+            return True
 
     # -------------------------------------------------------- serialization/AI
     def state(self, driver_id: str | None = None) -> dict[str, Any]:

@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import os
 import threading
 import time
@@ -16,6 +17,8 @@ from typing import Any
 
 from .ai.prompt import DEFAULT_SYSTEM_PROMPT
 from .vision_prompts import PROMPT_DEFAULTS
+
+LOG = logging.getLogger("gridmind")
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "data"
@@ -154,10 +157,6 @@ def _coerce(key: str, value: Any) -> Any:
     if key == "ptt_gamepad_button":
         from .gamepad import normalize_gamepad_button
         return normalize_gamepad_button(value)
-        try:
-            return int(value)
-        except (TypeError, ValueError):
-            return None
     if key in {"udp_port"}:
         try:
             return max(1, min(65535, int(value)))
@@ -213,7 +212,7 @@ def _coerce(key: str, value: Any) -> Any:
         if key == "thinking_mode":
             from .ai.client import normalize_thinking_mode
             return normalize_thinking_mode(text)
-        if key in {"udp_host", "llm_base_url", "llm_model", "llm_base_url"} and not text:
+        if key in {"udp_host", "llm_base_url", "llm_model"} and not text:
             return default
         return text[:240]
     return value
@@ -223,6 +222,7 @@ class Config:
     def __init__(self, path: Path = CONFIG_PATH):
         self.path = Path(path)
         self._data: dict[str, Any] = copy.deepcopy(DEFAULTS)
+        self._saved_data: dict[str, Any] = copy.deepcopy(DEFAULTS)
         self._runtime_keys: set[str] = set()
         self.load()
 
@@ -236,7 +236,7 @@ class Config:
 
     def load(self) -> None:
         with _LOCK:
-            self._data = copy.deepcopy(DEFAULTS)
+            data = copy.deepcopy(DEFAULTS)
             upgraded_prompt = False
             if self.path.exists():
                 try:
@@ -244,17 +244,20 @@ class Config:
                     if isinstance(loaded, dict):
                         for key, value in loaded.items():
                             if key in DEFAULTS:
-                                self._data[key] = _coerce(key, value)
+                                data[key] = _coerce(key, value)
                         old_prompt = str(loaded.get("system_prompt") or "")
                         if old_prompt and hashlib.sha256(old_prompt.encode("utf-8")).hexdigest() in LEGACY_SYSTEM_PROMPT_HASHES:
-                            self._data["system_prompt"] = DEFAULT_SYSTEM_PROMPT
+                            data["system_prompt"] = DEFAULT_SYSTEM_PROMPT
                             upgraded_prompt = True
                 except (OSError, ValueError) as exc:
                     # Never lose a config to a bad write; keep defaults and report.
-                    print(f"[config] ignored unreadable config: {exc}")
-            self._data["gear"] = _coerce("gear", self._data.get("gear"))
-            self._data["mic_mode"] = _coerce("mic_mode", self._data.get("mic_mode"))
-            self._data["ptt_key"] = normalize_key_name(self._data.get("ptt_key") or "F9")
+                    LOG.warning("Ignored unreadable config %s: %s", self.path.name, exc)
+            data["gear"] = _coerce("gear", data.get("gear"))
+            data["mic_mode"] = _coerce("mic_mode", data.get("mic_mode"))
+            data["ptt_key"] = normalize_key_name(data.get("ptt_key") or "F9")
+            self._data = data
+            self._saved_data = copy.deepcopy(data)
+            self._runtime_keys.clear()
             if upgraded_prompt:
                 # Preserve API keys and every other user setting; only replace
                 # an untouched legacy built-in prompt with the new default.
@@ -264,8 +267,7 @@ class Config:
         with _LOCK:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
-            persisted = {k: v for k, v in self._data.items() if k not in self._runtime_keys}
-            tmp.write_text(json.dumps(persisted, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.write_text(json.dumps(self._saved_data, ensure_ascii=False, indent=2), encoding="utf-8")
             os.replace(tmp, self.path)
 
     def get(self, key: str, default: Any = None) -> Any:
@@ -289,6 +291,7 @@ class Config:
         if not isinstance(patch, dict):
             raise ValueError("settings patch must be an object")
         changed: dict[str, Any] = {}
+        persisted_changed = False
         with _LOCK:
             for key, raw in patch.items():
                 if key not in DEFAULTS or key in {"input_devices", "output_devices"}:
@@ -302,13 +305,20 @@ class Config:
                 if self._data.get(key) != value:
                     self._data[key] = value
                     changed[key] = value
-            if changed:
+                # Explicit user/API updates become persisted settings and end
+                # any temporary runtime override for that key.
+                if key in self._runtime_keys or self._saved_data.get(key) != value:
+                    self._saved_data[key] = copy.deepcopy(value)
+                    self._runtime_keys.discard(key)
+                    persisted_changed = True
+            if changed or persisted_changed:
                 self.save()
             return copy.deepcopy(changed)
 
     def reset_prompt(self) -> str:
         with _LOCK:
             self._data["system_prompt"] = DEFAULT_SYSTEM_PROMPT
+            self._saved_data["system_prompt"] = DEFAULT_SYSTEM_PROMPT
             self.save()
             return DEFAULT_SYSTEM_PROMPT
 
@@ -316,6 +326,7 @@ class Config:
         if key in SECRET_KEYS:
             with _LOCK:
                 self._data[key] = ""
+                self._saved_data[key] = ""
                 self.save()
 
 

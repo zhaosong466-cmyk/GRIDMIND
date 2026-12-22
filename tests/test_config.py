@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from pathlib import Path
+
+from pitwall import config as cfgmod
+from pitwall.config import Config, DEFAULTS, MASK, _coerce
+
+
+def test_coerce_gamepad_and_clean_unreachable_branch_behavior() -> None:
+    assert _coerce("ptt_gamepad_button", "leftBumper") == "LB"
+    assert _coerce("ptt_gamepad_button", "R3") == "RS"
+    assert _coerce("ptt_gamepad_button", "not-a-button") == ""
+    assert _coerce("ptt_gamepad_button", None) == ""
+    # Ports/budgets are clamped, bad input falls back to safe default.
+    assert _coerce("udp_port", "0") == 1 and _coerce("udp_port", "99999") == 65535
+    assert _coerce("udp_port", "bad") == DEFAULTS["udp_port"]
+    assert _coerce("llm_max_tokens", 10) == 64 and _coerce("llm_max_tokens", 99999) == 2048
+    assert _coerce("thinking_mode", "disabled") == "off" and _coerce("thinking_mode", "nonsense") == "auto"
+    assert _coerce("llm_base_url", "") == DEFAULTS["llm_base_url"]
+    assert _coerce("mic_mode", "bogus") == "push_to_talk"
+
+
+def test_config_update_ignores_unknown_masks_secrets_and_persists(tmp_path: Path) -> None:
+    path = tmp_path / "config.json"
+    cfg = Config(path)
+    assert not path.exists()
+    changed = cfg.update({
+        "gear": "detailed", "llm_api_key": "sk-config-test", "not_a_setting": "ignored",
+        "ptt_gamepad_button": "R3", "udp_port": 20778,
+    })
+    assert changed == {"gear": "detailed", "llm_api_key": "sk-config-test", "ptt_gamepad_button": "RS", "udp_port": 20778}
+    reloaded = Config(path)
+    assert reloaded.get("gear") == "detailed" and reloaded.get("llm_api_key") == "sk-config-test"
+    assert reloaded.get("not_a_setting") is None and reloaded.get("ptt_gamepad_button") == "RS"
+    assert reloaded.public()["llm_api_key"] == MASK
+    assert "sk-config-test" not in json.dumps(reloaded.public())
+    # Mask placeholder/None/empty do not clear a stored real key.
+    assert reloaded.update({"llm_api_key": MASK}) == {}
+    assert reloaded.update({"llm_api_key": ""}) == {}
+    assert reloaded.update({"llm_api_key": None}) == {}
+    assert reloaded.get("llm_api_key") == "sk-config-test"
+
+
+def test_runtime_overrides_are_not_persisted(tmp_path: Path) -> None:
+    path = tmp_path / "config.json"
+    cfg = Config(path)
+    cfg.update({"gear": "concise", "llm_api_key": "sk-runtime-test"})
+    cfg.set_runtime("gear", "detailed")
+    cfg.set_runtime("simulation_mode", True)
+    assert cfg.get("gear") == "detailed" and cfg.get("simulation_mode") is True
+    cfg.update({"udp_port": 20779})  # saves real settings without runtime override
+    fresh = Config(path)
+    assert fresh.get("gear") == "concise" and fresh.get("udp_port") == 20779
+    assert fresh.get("simulation_mode") is False and fresh.get("llm_api_key") == "sk-runtime-test"
+
+
+def test_unreadable_config_logs_warning_and_keeps_defaults(tmp_path: Path, caplog) -> None:
+    path = tmp_path / "broken.json"
+    path.write_text("{ this is not valid json", encoding="utf-8")
+    with caplog.at_level(logging.WARNING, logger="gridmind"):
+        cfg = Config(path)
+    assert cfg.get("gear") == DEFAULTS["gear"] and cfg.get("llm_base_url") == DEFAULTS["llm_base_url"]
+    assert any("Ignored unreadable config" in rec.getMessage() for rec in caplog.records)
+
+
+def test_legacy_default_prompt_is_upgraded_without_touching_key(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "config.json"
+    old_prompt = "old built-in default prompt placeholder"
+    path.write_text(json.dumps({"system_prompt": old_prompt, "llm_api_key": "sk-keep-test", "gear": "detailed"}), encoding="utf-8")
+    # Hash mismatch => custom prompt is left untouched.
+    assert Config(path).get("system_prompt") == old_prompt
+    # Exact match of a known built-in legacy default upgrades only the prompt, keeping secrets/settings.
+    legacy = {hashlib.sha256(old_prompt.encode("utf-8")).hexdigest()}
+    monkeypatch.setattr(cfgmod, "LEGACY_SYSTEM_PROMPT_HASHES", legacy)
+    upgraded = Config(path)
+    assert upgraded.get("system_prompt") == cfgmod.DEFAULT_SYSTEM_PROMPT
+    assert upgraded.get("llm_api_key") == "sk-keep-test" and upgraded.get("gear") == "detailed"
+    assert Config(path).get("system_prompt") == cfgmod.DEFAULT_SYSTEM_PROMPT
