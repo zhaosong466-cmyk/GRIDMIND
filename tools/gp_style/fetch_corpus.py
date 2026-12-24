@@ -8,6 +8,7 @@ Usage:
 """
 from __future__ import annotations
 
+import argparse
 import concurrent.futures as cf
 import json
 import pathlib
@@ -57,6 +58,9 @@ def http_get(url: str, timeout: float = 25.0, retries: int = 5) -> tuple[int, by
     raise RuntimeError(f"GET failed {url}: {last_err}")
 
 
+DRIVER_NUMBER = 1
+
+
 def fetch_session_radio(s: dict) -> dict:
     sname = s["session_name"]
     sk = s["session_key"]
@@ -66,7 +70,7 @@ def fetch_session_radio(s: dict) -> dict:
             return json.loads(part_path.read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001
             pass
-    q = urllib.parse.urlencode({"session_key": sk, "driver_number": 1})
+    q = urllib.parse.urlencode({"session_key": sk, "driver_number": DRIVER_NUMBER})
     st, body, _ = http_get(f"{BASE}/team_radio?{q}")
     rows = json.loads(body.decode("utf-8")) if st == 200 and body else []
     if not isinstance(rows, list):
@@ -93,20 +97,41 @@ def fetch_session_radio(s: dict) -> dict:
     return item
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    global CACHE, AUDIO_DIR, PARTS_DIR, DRIVER_NUMBER
+    ap = argparse.ArgumentParser(description="Fetch F1 team radio MP3s for a given season and driver from OpenF1.")
+    ap.add_argument("--season", type=int, default=2025, help="F1 season year (default 2025)")
+    ap.add_argument("--driver-number", type=int, default=1, help="Driver number whose radio channel to fetch (default 1 = Verstappen 2025)")
+    ap.add_argument("--corpus-dir", default=".cache/gp_corpus", help="Output dir relative to repo root or absolute (gitignored)")
+    ap.add_argument("--session-names", default="Race,Qualifying,Sprint,Sprint Qualifying", help="Comma-separated session_name values")
+    ap.add_argument("--workers", type=int, default=4, help="Concurrent metadata API workers (default 4, keep <=4)")
+    args = ap.parse_args(argv)
+
+    DRIVER_NUMBER = args.driver_number
+    CACHE = pathlib.Path(args.corpus_dir)
+    if not CACHE.is_absolute():
+        CACHE = ROOT / CACHE
+    AUDIO_DIR = CACHE / "audio"
+    PARTS_DIR = CACHE / "parts"
     for d in (AUDIO_DIR, PARTS_DIR):
         d.mkdir(parents=True, exist_ok=True)
 
+    session_names = [s.strip() for s in args.session_names.split(",") if s.strip()]
     sessions: list[dict] = []
-    for sname in ("Race", "Qualifying", "Sprint", "Sprint Qualifying"):
-        st, body, _ = http_get(f"{BASE}/sessions?year=2025&session_name={urllib.parse.quote(sname)}")
+    for sname in session_names:
+        st, body, _ = http_get(f"{BASE}/sessions?year={args.season}&session_name={urllib.parse.quote(sname)}")
         rows = json.loads(body.decode("utf-8"))
-        rows = [s for s in rows if str(s.get("date_start", "")).startswith("2025")]
+        rows = [s for s in rows if str(s.get("date_start", "")).startswith(str(args.season))]
         rows.sort(key=lambda s: s["date_start"])
         print(f"[sessions] {sname}: {len(rows)}", flush=True)
         sessions.extend(rows)
+    # Deduplicate by session_key in case session lists overlap
+    uniq: dict[int, dict] = {}
+    for s in sessions:
+        uniq[int(s["session_key"])] = s
+    sessions = sorted(uniq.values(), key=lambda s: (s["session_name"], s["date_start"]))
 
-    with cf.ThreadPoolExecutor(max_workers=4) as ex:
+    with cf.ThreadPoolExecutor(max_workers=max(1, min(4, args.workers))) as ex:
         items = list(ex.map(fetch_session_radio, sessions))
     items.sort(key=lambda x: (x["session_name"], x["date_start"]))
     manifest = CACHE / "manifest.json"

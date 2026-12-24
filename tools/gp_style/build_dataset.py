@@ -189,7 +189,57 @@ def pitch_and_energy(y: np.ndarray, sr: int = SR) -> dict:
     }
 
 
-def main() -> None:
+def ensure_campplus(explicit: str | None = None) -> pathlib.Path:
+    """Locate CAM++ speaker embedding ONNX; download to workspace cache if missing."""
+    import urllib.request
+    candidates = []
+    if explicit:
+        candidates.append(pathlib.Path(explicit))
+    candidates.extend([
+        CACHE / "models" / "campplus.onnx",
+        ROOT / ".cache" / "gp_corpus" / "models" / "campplus.onnx",
+    ])
+    for p in candidates:
+        if p.is_absolute() and p.exists() and p.stat().st_size > 1_000_000:
+            return p
+    dest = candidates[0] if candidates[0].is_absolute() else ROOT / candidates[0]
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
+    print(f"[model] downloading CAM++ speaker model to {dest} ...", flush=True)
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        dest.write_bytes(resp.read())
+    return dest
+
+
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+    global CACHE
+    ap = argparse.ArgumentParser(description="Diarize + transcribe + prosody-profile F1 team radio MP3s.")
+    ap.add_argument("--corpus-dir", default=".cache/gp_corpus", help="Corpus dir containing manifest.json and audio/")
+    ap.add_argument("--engineer-name", default="GP Gianpiero Lambiase", help="Engineer name for ASR prompt context")
+    ap.add_argument("--driver-name", default="Max Verstappen", help="Driver name for ASR prompt context")
+    ap.add_argument("--team-name", default="Red Bull Racing", help="Team name for ASR prompt context")
+    ap.add_argument("--whisper-dir", default="models/whisper", help="Local faster-whisper model dir")
+    ap.add_argument("--campplus-model", default=None, help="Optional path to campplus.onnx speaker model")
+    ap.add_argument("--cpu-threads", type=int, default=8, help="CPU threads for local ASR (default 8)")
+    args = ap.parse_args(argv)
+
+    CACHE = pathlib.Path(args.corpus_dir)
+    if not CACHE.is_absolute():
+        CACHE = ROOT / CACHE
+    campplus_path = ensure_campplus(args.campplus_model)
+    whisper_dir = pathlib.Path(args.whisper_dir)
+    if not whisper_dir.is_absolute():
+        whisper_dir = ROOT / whisper_dir
+    initial_prompt = (
+        f"F1 team radio between engineer {args.engineer_name} and driver {args.driver_name}, {args.team_name}. "
+        "Vocabulary: box box, box, copy, understood, okay, yep, yeah, mate, push, push now, undercut, overcut, "
+        "DRS, DRS available, ERS, VSC, virtual safety car, safety car, pit entry, pit lane, soft, medium, hard, "
+        "tyre, tyres, deg, graining, blistering, stint, window, gap, P1, P2, P3, lap time, sector, delta, "
+        "brake balance, battery, deployment, mode, traffic, track limits, penalty, investigation, "
+        "Copy, Understood, Box box, Push, Stay calm, We are checking, Leave it to us."
+    )
     t0 = time.time()
     manifest = json.loads((CACHE / "manifest.json").read_text(encoding="utf-8"))
     meta_by_key = {}
@@ -198,7 +248,7 @@ def main() -> None:
             fname = c["recording_url"].rsplit("/", 1)[-1].split("?")[0]
             meta_by_key[f"{item['session_key']}_{idx:03d}_{fname}"] = (item, c)
 
-    ort_sess = ort.InferenceSession(str(CACHE / "models" / "campplus.onnx"), providers=["CPUExecutionProvider"])
+    ort_sess = ort.InferenceSession(str(campplus_path), providers=["CPUExecutionProvider"])
     fb = Fbank(80)
     vad_opts = VadOptions(
         threshold=0.5,
@@ -288,7 +338,7 @@ def main() -> None:
 
     # Whisper transcription of preliminary per-cluster representative samples to label GP vs VER robustly
     print("[asr] loading local faster-whisper", flush=True)
-    model = WhisperModel(str(ROOT / "models" / "whisper"), device="cpu", compute_type="int8", cpu_threads=8)
+    model = WhisperModel(str(whisper_dir), device="cpu", compute_type="int8", cpu_threads=args.cpu_threads)
 
     # Merge adjacent same-cluster segments within same clip and gap < 0.75s into turns
     turns_raw: list[dict] = []
@@ -348,7 +398,7 @@ def main() -> None:
                 beam_size=5,
                 temperature=0.0,
                 condition_on_previous_text=False,
-                initial_prompt=INITIAL_PROMPT,
+                initial_prompt=initial_prompt,
                 compression_ratio_threshold=2.4,
                 log_prob_threshold=-1.0,
                 no_speech_threshold=0.6,

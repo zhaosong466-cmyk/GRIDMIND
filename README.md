@@ -297,7 +297,7 @@ python -m venv .venv
 
 ### 8.1 自动验证与冒烟
 
-- **183 项 pytest 自动化测试全部通过**：覆盖 F1 25 format 2025 的 16 类包/21 类事件解析、状态机与触发、会话语义/排位分段与 Q3 排名、出站交通条件与隐藏规则口吻、2025 规则护栏、AI 客户端流式与错误映射及思考预算、双语本地 TTS/ASR 分段、提示音/确认语 FIFO、车手生涯/识图校验/备份、手柄映射与配置持久化、本地 HTTP 写接口防护、设置/动作/备份导入与 WebSocket 握手测试、`Config` 专门测试与 CareerStore 公开 API 测试，以及对话风格注册表/页面真实路由表/跨站防护/示例句规则护栏测试。
+- **187 项 pytest 自动化测试全部通过**：覆盖 F1 25 format 2025 的 16 类包/21 类事件解析、状态机与触发、会话语义/排位分段与 Q3 排名、出站交通条件与隐藏规则口吻、2025 规则护栏、AI 客户端流式与错误映射及思考预算、双语本地 TTS/ASR 分段、提示音/确认语 FIFO、车手生涯/识图校验/备份、手柄映射与配置持久化、本地 HTTP 写接口防护、设置/动作/备份导入与 WebSocket 握手测试、`Config` 专门测试与 CareerStore 公开 API 测试，以及对话风格注册表/页面真实路由表/跨站防护/示例句规则护栏测试。
 - 本地真实语音链路已测试：中文/英文 Piper 可生成语音，纯英文句可经本地 faster-whisper 正确转写；真实识别的口音/延迟取决于设备和环境。
 - 后端以 `--demo --mock-ai` 做过启动冒烟，语音引擎、本地模型预热、Web UI、演示遥测与设定回显正常；发布前对仓库内容做了密钥/个人数据排除和敏感信息扫描。
 
@@ -424,7 +424,8 @@ python -m venv .venv
 - 导出后合并回语料库：`\.venv\Scripts\python.exe tools\gp_style\apply_manual_review.py <导出的JSON路径>`，会把核实为 GP 的内容追加进本地精筛语料供后续再蒸馏。
 
 ### 后续新增风格的开发者指南
-- 在 `pitwall/styles/` 下新增一个模块并导出 `DialogueStyle` 实例（参照 `gp_lambiase.py`），在 `pitwall/styles/__init__.py` 的 `STYLE_REGISTRY` 中注册即可：风格列表、`/styles` 页面详情、设置校验、`build_messages` 注入与 `/api/styles/*` 全部自动生效，不需要改前端页面。
+- **给下一位 AI 的完整照做手册**：如果要从头为任意一位 F1 比赛工程师做“赛季语音抓取 → 声纹分离转写 → 韵律与风格蒸馏 → 接入 `/styles` → 测试与上传 GitHub”，请直接照 [docs/F1_ENGINEER_STYLE_DISTILLATION_SOP.md](<docs/F1_ENGINEER_STYLE_DISTILLATION_SOP.md>) 执行。该 SOP 已参数化全部语料工具命令（无需改脚本源码即可换车手/赛季/目录），内含代码模板、人工校对合并命令、实测韵律口径、所有踩坑速查表和密钥扫描脚本。
+- 手动增加一个纯风格条目时：在 `pitwall/styles/` 下新增一个模块并导出 `DialogueStyle` 实例（参照 `gp_lambiase.py`），在 `pitwall/styles/__init__.py` 的 `STYLE_REGISTRY` 中注册即可：风格列表、`/styles` 页面详情、设置校验、`build_messages` 注入与 `/api/styles/*` 全部自动生效，不需要改前端页面或 `config.py`。
 - 安全与边界：风格层作为独立 `system` 提示注入，排在固定 `RULES_KNOWLEDGE_2025` 之后，不会覆盖规则基线或用户自定义 `system_prompt`；示例句与输出仍逐句经过 `sanitize_response` 规则护栏。
 
 ### 版权、隐私与不上传的内容
@@ -434,6 +435,11 @@ python -m venv .venv
 ---
 
 ## 更新日志
+
+### v1.2.4 — 2026-12-24
+- 新增完整照做手册 [docs/F1_ENGINEER_STYLE_DISTILLATION_SOP.md](<docs/F1_ENGINEER_STYLE_DISTILLATION_SOP.md>)：总结从 OpenF1 公开电台音频获取、声纹分离与转写、韵律与风格蒸馏、规则护栏兼容、`/styles` 风格接入与音色搭配，到测试、截图验收、密钥扫描与推送 GitHub 的全流程与踩坑速查。
+- 参数化语料工具脚本（向后兼容，默认参数仍为 GP/2025）：`fetch_corpus.py`（`--season`、`--driver-number`、`--corpus-dir`、`--session-names`）、`build_dataset.py`（`--corpus-dir`、`--engineer-name`、`--driver-name`、`--team-name`，自动探测或下载声纹模型）、`refine_corpus.py`（`--corpus-dir`、`--eng-cluster`、可自定义校对页工程师/车手标签）、`apply_manual_review.py`（`--corpus-dir`）。
+- 新增 `tests/test_style_tools.py`（URL 非 ASCII 编码、fbank/声纹聚类、幻听循环识别、基频估计测试）；全量 **187 passed**。
 
 ### v1.2.3 — 2026-12-24
 - 修复连续发送中文消息时用户消息被静默丢弃/输入框文本被清空的问题（在 GP 英文等风格下表现为“看不到自己输入的中文原句、只出现英文回答”）：

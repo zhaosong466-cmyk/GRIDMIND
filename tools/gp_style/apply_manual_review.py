@@ -18,13 +18,22 @@ import sys
 
 
 def main(argv: list[str]) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(description="Merge user's manual transcription JSON from review page.")
+    ap.add_argument("json_path", nargs="?", default=None, help="Path to exported gp_manual_review.json")
+    ap.add_argument("--corpus-dir", default=".cache/gp_corpus", help="Corpus dir containing refined/ subdirectory")
+    args = ap.parse_args(argv)
+
     root = pathlib.Path(__file__).resolve().parents[2]
-    refined = root / ".cache" / "gp_corpus" / "refined"
+    cdir = pathlib.Path(args.corpus_dir)
+    if not cdir.is_absolute():
+        cdir = root / cdir
+    refined = cdir / "refined"
     pending_path = refined / "manual_review_needed.json"
     if not pending_path.exists():
-        print("未找到 refined/manual_review_needed.json，请先运行 refine_corpus.py")
+        print(f"未找到 {pending_path}，请先运行 refine_corpus.py")
         return 2
-    src = pathlib.Path(argv[1]) if len(argv) > 1 else (refined / "manual_review_done.json")
+    src = pathlib.Path(args.json_path) if args.json_path else (refined / "manual_review_done.json")
     if not src.exists():
         print(f"找不到文件：{src}")
         return 2

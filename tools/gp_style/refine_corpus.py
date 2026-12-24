@@ -65,7 +65,9 @@ def text_unreliability(t: dict) -> tuple[bool, list[str]]:
 
 def rebuild_turn_similarities(manifest: list[dict]) -> tuple[dict[str, tuple[float, float, float]], int, str]:
     """Recompute VAD segments & embeddings to measure exact turn-to-centroid similarity."""
-    ort_sess = ort.InferenceSession(str(CACHE / "models" / "campplus.onnx"), providers=["CPUExecutionProvider"])
+    from build_dataset import ensure_campplus
+    camp_p = ensure_campplus(str(CACHE / "models" / "campplus.onnx") if (CACHE / "models" / "campplus.onnx").exists() else None)
+    ort_sess = ort.InferenceSession(str(camp_p), providers=["CPUExecutionProvider"])
     fb = Fbank(80)
     vad_opts = VadOptions(threshold=0.5, neg_threshold=0.35, min_speech_duration_ms=180, max_speech_duration_s=20.0, min_silence_duration_ms=320, speech_pad_ms=100)
 
@@ -140,7 +142,9 @@ def rebuild_turn_similarities(manifest: list[dict]) -> tuple[dict[str, tuple[flo
     return turn_sim, centers  # type: ignore[return-value]
 
 
-def build_review_html(items: list[dict], audio_dir: pathlib.Path) -> pathlib.Path:
+def build_review_html(items: list[dict], audio_dir: pathlib.Path, eng_label: str = "GP", drv_label: str = "Max") -> pathlib.Path:
+    eng_disp = str(eng_label).replace("&", "&amp;").replace("<", "&lt;")
+    drv_disp = str(drv_label).replace("&", "&amp;").replace("<", "&lt;")
     audio_dir.mkdir(parents=True, exist_ok=True)
     for it in items:
         src = ROOT / it["clip_path"]
@@ -195,7 +199,7 @@ def build_review_html(items: list[dict], audio_dir: pathlib.Path) -> pathlib.Pat
   <div class="tip">
     <b>这些片段因为背景噪音、多人重叠或口音模糊，机器转写不可靠，时长较长所以留给你人工听写（短的模糊片段已经直接弃用）。</b><br>
     1. 点音频播放（可拖动进度条、倍速播放）。<br>
-    2. 右侧下拉框选<strong>谁在说话</strong>：是 GP（工程师）还是 Max（车手）还是两人交替。<br>
+    2. 右侧下拉框选<strong>谁在说话</strong>：是 {eng_disp}（目标工程师）还是 {drv_disp}（车手）还是两人交替。<br>
     3. 文本框里改/写你听到的原文（英文原文或你听到的大意都可以，拿不准的词用 [听不清] 标一下即可）。<br>
     4. 实在听不出内容就把说话人选「完全听不清/弃用」。<br>
     5. 所有输入自动保存在本浏览器 localStorage。填完后点「复制 JSON 到剪贴板」直接发给我，或点「导出 JSON 文件」把文件放进工作区告诉我路径。<br>
@@ -255,11 +259,11 @@ for (const it of ITEMS) {{
   const sel = document.createElement('select');
   const opts = [
     ['', '— 请选择说话人 —'],
-    ['GP', '是 GP（工程师）在说（全段主要是 GP）'],
-    ['VER', '是 Max（车手）在说（全段主要是 Max）'],
+    ['GP', '是 {eng_disp}（目标工程师）在说（全段主要是工程师）'],
+    ['VER', '是 {drv_disp}（车手）在说（全段主要是车手）'],
     ['BOTH', '两人交替都有'],
-    ['BOTH_GP_LAST', '两人都有（GP 说最后一句）'],
-    ['OTHER', '其他人/背景解说（非 GP）'],
+    ['BOTH_GP_LAST', '两人都有（{eng_disp} 说最后一句）'],
+    ['OTHER', '其他人/背景解说（非目标工程师）'],
     ['discard', '完全听不清/弃用']
   ];
   for (const [v, label] of opts) {{ const o = document.createElement('option'); o.value = v; o.textContent = label; sel.appendChild(o); }}
@@ -332,7 +336,20 @@ function importFile(input) {{
     return p
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+    global CACHE, OUT
+    ap = argparse.ArgumentParser(description="Refine engineer turns, apply clarity review policy and prosody report.")
+    ap.add_argument("--corpus-dir", default=".cache/gp_corpus", help="Corpus dir containing turns_clustered.json")
+    ap.add_argument("--eng-cluster", default="auto", choices=["auto", "C0", "C1"], help="Which KMeans cluster is the engineer (auto = lexical score; verify by reading sample output!)")
+    ap.add_argument("--eng-label", default="GP", help="Engineer short label shown on manual review page (JSON value stays 'GP')")
+    ap.add_argument("--drv-label", default="Max", help="Driver short label shown on manual review page")
+    args = ap.parse_args(argv)
+    CACHE = pathlib.Path(args.corpus_dir)
+    if not CACHE.is_absolute():
+        CACHE = ROOT / CACHE
+    OUT = CACHE / "refined"
+
     t0 = time.time()
     turns = json.loads((CACHE / "turns_clustered.json").read_text(encoding="utf-8"))
     manifest = json.loads((CACHE / "manifest.json").read_text(encoding="utf-8"))
@@ -351,7 +368,7 @@ def main() -> None:
         low = (t.get("text") or "").lower()
         words_n = max(1, len(low.split()))
         scores[idx] += (sum(1 for k in GP_LEX if k in low) * 1.5 - sum(1 for k in VER_LEX if k in low) * 1.2) / words_n * min(words_n, 8)
-    gp_c = 0 if scores[0] >= scores[1] else 1
+    gp_c = (0 if scores[0] >= scores[1] else 1) if args.eng_cluster == "auto" else int(args.eng_cluster[1])
     ver_c = 1 - gp_c
     print(f"[refine] cluster lex scores={scores} -> GP=C{gp_c}, VER=C{ver_c}", flush=True)
 
@@ -500,7 +517,7 @@ def main() -> None:
     (OUT / "prosody_report.json").write_text(json.dumps(prosody, ensure_ascii=False, indent=2), encoding="utf-8")
     (OUT / "gp_centroid.bin").write_bytes(centers[gp_c].tobytes())
 
-    html_path = build_review_html(manual, CACHE / "manual_review" / "audio")
+    html_path = build_review_html(manual, CACHE / "manual_review" / "audio", eng_label=args.eng_label, drv_label=args.drv_label)
 
     print("\n=== PROSODY REPORT ===", flush=True)
     for k, v in prosody.items():
