@@ -283,6 +283,7 @@ python -m venv .venv
 | `radio_chime_enabled` / `radio_chime_volume` | true / 0.72 | 原创无线电提示音开关/音量；可试听。`radio_chime_volume` 同时用于遥测上线默认/自定义提示音 |
 | `telemetry_online_cue_enabled` | true | 遥测首次上线/新会话/断流重连提示音总开关 |
 | `tts_engine` | `piper` | 本地语音合成 |
+| `tts_voice_profile` | `auto` | 工程师音色预设：`auto`（GP 风格自动用 GP 风低沉男声，原版/纯英文原版保持女声）、`gp_baritone`（所有风格强制 GP 风低沉男声）、`male_clear`（清爽男声原调）、`female_default`（原版女声） |
 | `asr_model` / `asr_language` / `asr_compute_type` | `models/whisper` / `zh` / `int8` | 本地模型目录/语言/量化；`auto` 可自动语种 |
 | `cloud_asr_enabled` / `_base_url` / `_model` / `_api_key` | false / 空 | 可选低成本云端备份，仅本地 ASR 失败时调用，发送当前轮 WAV |
 | `udp_host` / `udp_port` | `127.0.0.1` / 20777 | 本机监听；改后自动重绑定 |
@@ -296,7 +297,7 @@ python -m venv .venv
 
 ### 8.1 自动验证与冒烟
 
-- **178 项 pytest 自动化测试全部通过**：覆盖 F1 25 format 2025 的 16 类包/21 类事件解析、状态机与触发、会话语义/排位分段与 Q3 排名、出站交通条件与隐藏规则口吻、2025 规则护栏、AI 客户端流式与错误映射及思考预算、双语本地 TTS/ASR 分段、提示音/确认语 FIFO、车手生涯/识图校验/备份、手柄映射与配置持久化、本地 HTTP 写接口防护、设置/动作/备份导入与 WebSocket 握手测试、`Config` 专门测试与 CareerStore 公开 API 测试，以及对话风格注册表/页面真实路由表/跨站防护/示例句规则护栏测试。
+- **182 项 pytest 自动化测试全部通过**：覆盖 F1 25 format 2025 的 16 类包/21 类事件解析、状态机与触发、会话语义/排位分段与 Q3 排名、出站交通条件与隐藏规则口吻、2025 规则护栏、AI 客户端流式与错误映射及思考预算、双语本地 TTS/ASR 分段、提示音/确认语 FIFO、车手生涯/识图校验/备份、手柄映射与配置持久化、本地 HTTP 写接口防护、设置/动作/备份导入与 WebSocket 握手测试、`Config` 专门测试与 CareerStore 公开 API 测试，以及对话风格注册表/页面真实路由表/跨站防护/示例句规则护栏测试。
 - 本地真实语音链路已测试：中文/英文 Piper 可生成语音，纯英文句可经本地 faster-whisper 正确转写；真实识别的口音/延迟取决于设备和环境。
 - 后端以 `--demo --mock-ai` 做过启动冒烟，语音引擎、本地模型预热、Web UI、演示遥测与设定回显正常；发布前对仓库内容做了密钥/个人数据排除和敏感信息扫描。
 
@@ -396,6 +397,18 @@ python -m venv .venv
 - **实测韵律结论**：GP 语速中位约 3.27 英文词/秒（快于 Max 的 2.75）；61% 的发言不超过 12 个英文单词、三分之一不超过 6 个词；Max 说完后 GP 开始接话的中位间隔仅约 0.38 秒；兴奋时语速和音高同步上抬。这些被映射成了风格提示词里的短句长度、句首确认和短句排比规则。
 - **公开片段的局限**：这是 FOM 挑选播出的公开片段，不是车队内部完整通信；2025 公开集里 Max 的单场片段偏少（正赛场均约 5 条）且偏向成绩、策略节点与赛后反馈，风格化结果因此是“公开可观察到的 GP 风格”，并非完整人格复刻，也不是 GP 本人的真实发言或官方授权声纹克隆（不做声纹克隆，只借本地双语 TTS 的声线说中文为主的话）。
 
+### GP 风低沉男声语音播报（v1.2.1 新增，解决女声出戏）
+- 原版中文声线 `zh_CN-huayan-medium`（基频约 225 Hz）和英文声线 `en_US-amy-medium` 都是女声，放在 GP 对话里确实违和。新增两个本地 Piper **男声模型**（合计约 126 MB，下载并放在 `models/piper/` 内，不进 GitHub）：
+  - 中文男声：`zh_CN-chaowen-medium`（拼音音素模型，配工作区内自包含的 g2pW ONNX 拼音资源与本地 BERT 词表，**无需 PyTorch**，所有模型与分词词表都在 `models/` 下，不在运行时联网下载；实测基频原调约 165 Hz，经 `-2.8` 半音调节后中位基频约 **134 Hz**，接近 GP 实测的 126.5 Hz 男中音）。
+  - 英文术语声线：`en_GB-northern_english_male-medium`（英式男声，原调基频约 **119 Hz**，本身就很低沉，用原调朗读 `undercut`、`box box`、`push`、`DRS` 等，避免与中文段音高落差过大或压音高糊辅音）。
+- **音色预设 `tts_voice_profile`**（「设置 → 语音 → 语音播报 → 工程师音色」下拉框，带「试听语音合成」按钮）：
+  - `auto`（默认）：跟随对话风格自动切换——选 GP 风格用 `gp_baritone` 低沉男声；选 GP 原声选段模式时辅助计时播报用清爽男声；切回默认或纯英文原版恢复原版女声（严格保持“原版不变”）。
+  - `gp_baritone`：任何对话风格都强制使用 GP 风低沉男声。
+  - `male_clear`：所有风格用清爽男声（不压音高）。
+  - `female_default`：所有风格用原版女声。
+- `/styles` 页面里「GP 风格」的「试听代表语音」也会直接用 GP 风低沉男声播放（即使还没正式启用该风格）。
+- **补齐模型依赖**：`requirements.txt` 增加 `unicode_rbnf`、`transformers`（仅用其纯 Python `BertTokenizer`，不装 PyTorch）、`sentence-stream`；`tools/download_models.py` 已加入两个男声模型下载，并会自动补齐 g2pW 拼音对照表与本地 BERT 词表（支持 `--male-only` 只下载男声部分，使用并发分段下载避免单连接限速卡死）。
+
 ### 不清晰片段的分流规则（按需求定制）
 - 转写置信度过低、出现静音幻听（如“Thank you / Pa pa pa”循环）或串话重叠的不可靠片段：
   - **时长 < 3.0 秒的短片段直接弃用**（本轮自动弃用了 47 段）；
@@ -414,6 +427,12 @@ python -m venv .venv
 ---
 
 ## 更新日志
+
+### v1.2.1 — 2026-12-24
+- 新增男声 TTS 与音色预设 `tts_voice_profile`（设置 → 语音 → 工程师音色），默认 `auto` 让 GP 风格自动使用 GP 风低沉男声（`zh_CN-chaowen-medium` + 英式男声 `en_GB-northern_english_male-medium`，按实测 GP 基频校准音高），原版/纯英文原版保持女声不变，也可强制男声或女声。
+- 中文男声的拼音音素（g2pW ONNX）资源、对照表与本地 BERT 分词词表全部预置到工作区 `models/piper/_resources/`，运行时 0 联网，不需要 PyTorch；`LocalTTS` 加载时将 Piper 资源下载目录锁定在模型旁的 `_resources` 内。
+- `tools/download_models.py` 改为支持并发分段断点下载并新增 `--male-only`；`requirements.txt` 补齐纯 Python 拼音依赖。
+- 新增 `tests/test_voice_profile.py`（自动跟随/强制切换逻辑、真实男声 Piper 合成不走 SAPI、GP 风格试听指定男声）；全量 **182 passed**。
 
 ### v1.2.0 — 2026-12-24
 - 「对话风格」页面（`/styles`）新增两个可随时切换的功能模式：

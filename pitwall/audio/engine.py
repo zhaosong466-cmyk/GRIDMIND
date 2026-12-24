@@ -232,6 +232,7 @@ class AudioEngine:
         try:
             from .bilingual import BilingualLocalTTS
             self._tts = BilingualLocalTTS(rate=float(self.config.get("tts_rate") or 1.0), use_sapi_fallback=True)
+            self._apply_voice_profile()
             ok, info = self._tts.available()
             self._tts_available = bool(ok)
             self._tts_info = str(info)
@@ -239,6 +240,31 @@ class AudioEngine:
             self._tts = None
             self._tts_available = False
             self._tts_info = f"TTS 初始化失败：{exc}"
+
+    def _desired_voice_profile(self) -> str:
+        cfg_prof = str(self.config.get("tts_voice_profile") or "auto").strip()
+        if cfg_prof and cfg_prof != "auto":
+            return cfg_prof
+        style = str(self.config.get("dialogue_style") or "default").strip()
+        if style == "gp_lambiase":
+            return "gp_baritone"
+        if style == "gp_audio_replay":
+            return "male_clear"
+        # Original default and English-original keep the original female voice ("其他与原版不变").
+        return "female_default"
+
+    def _apply_voice_profile(self) -> None:
+        if self._tts is None or not hasattr(self._tts, "apply_profile"):
+            return
+        try:
+            self._tts.apply_profile(self._desired_voice_profile())
+            self._tts.rate = float(self.config.get("tts_rate") or 1.0)
+            ok, info = self._tts.available()
+            if ok:
+                self._tts_available = True
+            self._tts_info = str(info)
+        except Exception:
+            pass
 
     def _init_asr(self) -> None:
         try:
@@ -713,7 +739,7 @@ class AudioEngine:
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "message": f"提示音播放失败：{exc}"}
 
-    def preview_tts(self, text: str) -> dict[str, Any]:
+    def preview_tts(self, text: str, profile_id: str | None = None) -> dict[str, Any]:
         if not self._tts_available or self._tts is None:
             return {"ok": False, "message": f"本地语音合成不可用：{self._tts_info}"}
         if self._ptt_active:
@@ -722,7 +748,7 @@ class AudioEngine:
             self._cancel_seq += 1
             self._tts_active = False
             self._drain_queue(keep_cues=True)
-            self._play_q.put_nowait(("tts_preview", str(text or "无线电检查，工程师在线。")[:120], None))
+            self._play_q.put_nowait(("tts_preview", str(text or "无线电检查，工程师在线。")[:120], profile_id))
             return {"ok": True, "message": f"正在使用本地语音试听（{self._tts_info}）"}
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "message": f"语音试听失败：{exc}"}
@@ -822,7 +848,13 @@ class AudioEngine:
                     seq = self._cancel_seq
                     if self._tts is None or not self._tts_available:
                         continue
-                    wav_bytes = self._tts.synthesize(str(payload), rate=float(self.config.get("tts_rate") or 1.0))
+                    prof_override = token if isinstance(token, str) else None
+                    try:
+                        wav_bytes = self._tts.synthesize(
+                            str(payload), rate=float(self.config.get("tts_rate") or 1.0), profile=prof_override,
+                        )
+                    except TypeError:
+                        wav_bytes = self._tts.synthesize(str(payload), rate=float(self.config.get("tts_rate") or 1.0))
                     if seq != self._cancel_seq:
                         continue
                     pcm, sr = _wav_to_float_mono(wav_bytes)
@@ -1105,6 +1137,8 @@ class AudioEngine:
         if self._tts is not None and (tts_rate_changed or "tts_engine" in changed):
             with contextlib.suppress(Exception):
                 self._tts.rate = float(self.config.get("tts_rate") or 1.0)
+        if "tts_voice_profile" in changed or "dialogue_style" in changed:
+            self._apply_voice_profile()
         if "ptt_key" in changed:
             self._hotkey_is_down = False
             self.ptt_release("keyboard")

@@ -1122,7 +1122,13 @@ class EngineerService:
             return {"ok": False, "message": "该风格暂无可试听的语音示例"}
         if self.audio is None or not hasattr(self.audio, "preview_tts"):
             return {"ok": False, "message": "语音输出引擎尚未启动，无法试听"}
-        result = self.audio.preview_tts(line)
+        try:
+            if st.id == "gp_lambiase":
+                result = self.audio.preview_tts(line, profile_id="gp_baritone")
+            else:
+                result = self.audio.preview_tts(line)
+        except TypeError:
+            result = self.audio.preview_tts(line)
         if isinstance(result, Awaitable):
             result = await result
         out = result if isinstance(result, dict) else {"ok": True, "message": "已提交试听"}

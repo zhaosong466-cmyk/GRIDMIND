@@ -638,6 +638,15 @@
                   <datalist id="ttsEngineList"><option value="piper"></option><option value="sapi"></option><option value="auto"></option></datalist>
                 </div>
                 <div class="field">
+                  <label class="field-label" for="f_tts_voice_profile"><span>工程师音色</span><small>男声/女声</small></label>
+                  <select class="input" id="f_tts_voice_profile" name="tts_voice_profile" data-field="tts_voice_profile">
+                    <option value="auto">自动跟随风格（GP 风男声 / 原版女声）</option>
+                    <option value="gp_baritone">GP 风低沉男声（所有风格强制）</option>
+                    <option value="male_clear">清爽男声（不压音高，所有风格）</option>
+                    <option value="female_default">原版女声（所有风格）</option>
+                  </select>
+                </div>
+                <div class="field">
                   <label class="field-label" for="f_tts_rate"><span>语速</span><output class="range-out" id="tts_rate_out" for="f_tts_rate">1.00×</output></label>
                   <input class="range" id="f_tts_rate" name="tts_rate" type="range" data-field="tts_rate" data-kind="range" data-format="rate" min="0.6" max="1.8" step="0.05" value="1">
                 </div>

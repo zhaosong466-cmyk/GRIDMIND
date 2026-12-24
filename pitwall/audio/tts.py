@@ -789,6 +789,13 @@ class LocalTTS:
         if voice_cls is None or not hasattr(voice_cls, "load"):
             raise TTSError("当前安装的 piper-tts 缺少 PiperVoice.load API，请安装 piper-tts>=1.9（piper_tts）或兼容的旧版")
         try:
+            # Keep downloaded phonemizer resources (e.g. Chinese g2pW) inside workspace model dir.
+            voice = voice_cls.load(
+                str(self.model_path), config_path=str(self.voice_config_path),
+                download_dir=str((self.model_path.parent / "_resources").resolve()),
+            )
+        except TypeError:
+            # Compatibility with older piper-tts versions without download_dir kwarg.
             voice = voice_cls.load(str(self.model_path), config_path=str(self.voice_config_path))
         except Exception as exc:
             raise TTSError(f"加载 Piper 模型失败（{self.model_path}）：{type(exc).__name__}: {exc}") from exc

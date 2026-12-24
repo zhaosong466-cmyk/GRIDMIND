@@ -7,6 +7,11 @@ pynput>=1.8,<2
 webrtcvad-wheels>=2.0.14
 faster-whisper>=1.2,<2
 piper-tts>=1.3,<2
+# Required by Piper's pinyin phonemizer (g2pW ONNX, torch-free) used by Chinese male voice zh_CN-chaowen-medium
+# Note: g2pw lookup tables are fetched directly by tools/download_models.py; torch is NOT required.
+unicode_rbnf>=2.4,<3
+transformers>=4,<6
+sentence-stream>=1.2.1,<2
 # included for local development / smoke tests only
 pytest>=8,<10
 Pillow>=11,<13

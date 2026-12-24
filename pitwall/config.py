@@ -73,6 +73,7 @@ DEFAULTS: dict[str, Any] = {
     "input_device": None,
     "output_device": None,
     "tts_engine": "piper",
+    "tts_voice_profile": "auto",
     "tts_rate": 1.0,
     "tts_volume": 0.9,
     "tts_enabled": True,
@@ -216,6 +217,8 @@ def _coerce(key: str, value: Any) -> Any:
         if key == "thinking_mode":
             from .ai.client import normalize_thinking_mode
             return normalize_thinking_mode(text)
+        if key == "tts_voice_profile" and text not in {"auto", "gp_baritone", "male_clear", "female_default"}:
+            return "auto"
         if key in {"udp_host", "llm_base_url", "llm_model"} and not text:
             return default
         return text[:240]

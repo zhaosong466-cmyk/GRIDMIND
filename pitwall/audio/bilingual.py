@@ -1,9 +1,9 @@
-"""Mixed Chinese/English local speech with automatic script switching.
+"""Mixed Chinese/English local speech with automatic script switching and voice profiles.
 
-Chinese runs use the primary zh_CN Piper voice; English runs use a separate
-en_US Piper voice so Latin terms (DRS, undercut, Safety Car, names, English
-sentences) are actually pronounced in English instead of being mangled by the
-Mandarin phonemizer. Pure English avoids Chinese unit rewriting.
+Chinese runs use the configured Piper Chinese voice; English runs use an English
+Piper voice so Latin terms (DRS, undercut, Safety Car) are pronounced in English.
+Voice profiles allow a deeper male pit-wall voice (GP style) alongside the
+original female voices, with optional semitone pitch offsets and rate scaling.
 """
 from __future__ import annotations
 
@@ -32,6 +32,39 @@ _ACRONYMS = {
     "AI": "A I", "GP": "G P", "F1": "F one", "F2": "F two", "F3": "F three",
 }
 _ACRONYM_RE = re.compile(r"(?<![A-Za-z0-9])(" + "|".join(re.escape(k) for k in sorted(_ACRONYMS, key=len, reverse=True)) + r")(?![A-Za-z0-9])")
+
+# Male voice model filenames (downloaded by tools/download_models.py into models/piper/)
+ZH_MALE_MODEL = "zh_CN-chaowen-medium.onnx"
+EN_MALE_MODEL = "en_GB-northern_english_male-medium.onnx"
+
+# Voice profile presets. Pitch is in semitones; rate_mult scales user tts_rate.
+VOICE_PROFILES: dict[str, dict[str, Any]] = {
+    "auto": {
+        "label": "自动跟随对话风格",
+    },
+    "female_default": {
+        "label": "原版女声（huayan + amy）",
+        "zh_model": "zh_CN-huayan-medium.onnx",
+        "en_model": "en_US-amy-medium.onnx",
+        "zh_pitch": 0.0, "en_pitch": 0.0, "en_fallback_pitch": 0.0, "rate_mult": 1.0,
+    },
+    "gp_baritone": {
+        "label": "GP 风低沉男声（中文男声 + 英式男声）",
+        "zh_model": ZH_MALE_MODEL,
+        "en_model": EN_MALE_MODEL,
+        # Calibrated against measured GP F0 (126.5 Hz): chaowen -2.8 semitones -> ~134 Hz baritone,
+        # northern_english_male natural pitch is already ~119 Hz baritone (en_pitch=0).
+        "zh_pitch": -2.8, "en_pitch": 0.0, "en_fallback_pitch": -2.5, "rate_mult": 1.05,
+    },
+    "male_clear": {
+        "label": "清爽男声（中文男声 + 英式男声原调）",
+        "zh_model": ZH_MALE_MODEL,
+        "en_model": EN_MALE_MODEL,
+        "zh_pitch": 0.0, "en_pitch": 0.0, "en_fallback_pitch": 0.0, "rate_mult": 1.0,
+    },
+}
+
+VALID_VOICE_PROFILES = set(VOICE_PROFILES.keys())
 
 
 def _english_clean(text: str) -> str:
@@ -118,8 +151,10 @@ class BilingualLocalTTS:
     def __init__(self, config_path: Any = None, rate: float = 1.0, *, english_model_path: str | Path | None = None,
                  use_sapi_fallback: bool = True, piper_dir: str | Path | None = None) -> None:
         self.rate = rate
-        self.zh = LocalTTS(config_path, rate, use_sapi_fallback=use_sapi_fallback)
         base = Path(piper_dir) if piper_dir is not None else Path(__file__).resolve().parents[2] / "models" / "piper"
+        self._base_dir = base
+        self._use_sapi_fallback = bool(use_sapi_fallback)
+        self.zh = LocalTTS(config_path, rate, model_path=(base / "zh_CN-huayan-medium.onnx") if (base / "zh_CN-huayan-medium.onnx").exists() else None, use_sapi_fallback=use_sapi_fallback)
         self._en_default = Path(english_model_path) if english_model_path is not None else base / "en_US-amy-medium.onnx"
         self.en: LocalTTS | None = None
         if self._en_default.exists():
@@ -127,6 +162,9 @@ class BilingualLocalTTS:
                 self.en = LocalTTS(rate=rate, model_path=self._en_default, use_sapi_fallback=False)
             except Exception:
                 self.en = None
+        self.profile_id = "female_default"
+        self._zh_cache: dict[str, LocalTTS] = {}
+        self._en_cache: dict[str, LocalTTS] = {}
         self._lock = threading.RLock()
         self.last_backend: str | None = None
         self.last_error: str | None = None
@@ -145,28 +183,80 @@ class BilingualLocalTTS:
         en = getattr(self, "en", None)
         if en is not None:
             en.rate = v
+        for cache in (getattr(self, "_zh_cache", None), getattr(self, "_en_cache", None)):
+            for eng in (cache or {}).values():
+                eng.rate = v
+
+    def apply_profile(self, profile_id: str | None) -> None:
+        pid = str(profile_id or "").strip()
+        self.profile_id = pid if pid in VOICE_PROFILES and pid != "auto" else "female_default"
+
+    def current_profile_meta(self) -> dict[str, Any]:
+        return VOICE_PROFILES.get(self.profile_id, VOICE_PROFILES["female_default"])
 
     def available(self) -> tuple[bool, str]:
-        ok, zh_msg = self.zh.available()
-        if self.en is not None:
-            en_ok, en_msg = self.en.available()
-            extra = "英文段：en_US-amy-medium 就绪" if en_ok else f"英文模型不可用（{en_msg}）"
+        zh_eng, _ = self._zh_engine(self.current_profile_meta())
+        en_eng, _ = self._en_engine(self.current_profile_meta())
+        ok, zh_msg = zh_eng.available()
+        prof_label = self.current_profile_meta().get("label", self.profile_id)
+        if en_eng is not None:
+            en_ok, en_msg = en_eng.available()
+            extra = f"英文段：{en_eng.model_path.name if en_eng.model_path else 'amy'} " + ("就绪" if en_ok else f"不可用（{en_msg}）")
         else:
             extra = "英文模型缺失（英文将回退中文声线）"
-        en_path = self._en_default
-        # Models added after init: lazily discover on next synthesis.
-        if self.en is None and en_path.exists():
-            extra = "英文模型已就绪（将在首次使用时加载）"
-        return ok, f"{zh_msg}；双语朗读：{extra}"
+        return ok, f"[{prof_label}] {zh_msg}；双语朗读：{extra}"
 
     def warmup(self) -> None:
-        self.zh.synthesize("系统就绪。")
-        self._ensure_en()
-        if self.en is not None:
+        zh_eng, _ = self._zh_engine(self.current_profile_meta())
+        zh_eng.synthesize("系统就绪。")
+        en_eng, _ = self._en_engine(self.current_profile_meta())
+        if en_eng is not None:
             try:
-                self.en.synthesize("Engineer online.", clean=False)
+                en_eng.synthesize("Engineer online.", clean=False)
             except Exception:
                 pass
+
+    def _zh_engine(self, prof: dict[str, Any]) -> tuple[LocalTTS, float]:
+        fname = str(prof.get("zh_model") or "zh_CN-huayan-medium.onnx")
+        pitch_off = float(prof.get("zh_pitch", 0.0))
+        if fname == "zh_CN-huayan-medium.onnx" or fname == "default":
+            return self.zh, pitch_off
+        if fname in self._zh_cache:
+            eng = self._zh_cache[fname]
+            eng.rate = self._rate
+            return eng, pitch_off
+        model_file = self._base_dir / fname
+        if model_file.exists():
+            try:
+                eng = LocalTTS(rate=self._rate, model_path=model_file, use_sapi_fallback=self._use_sapi_fallback)
+                self._zh_cache[fname] = eng
+                return eng, pitch_off
+            except Exception:
+                pass
+        # Graceful fallback to default Chinese voice with slight pitch lowering
+        return self.zh, pitch_off - 1.5
+
+    def _en_engine(self, prof: dict[str, Any]) -> tuple[LocalTTS | None, float]:
+        fname = str(prof.get("en_model") or "en_US-amy-medium.onnx")
+        pitch_off = float(prof.get("en_pitch", 0.0))
+        if fname in ("en_US-amy-medium.onnx", "default"):
+            eng = self._ensure_en()
+            return eng, pitch_off
+        if fname in self._en_cache:
+            eng = self._en_cache[fname]
+            eng.rate = self._rate
+            return eng, pitch_off
+        model_file = self._base_dir / fname
+        if model_file.exists():
+            try:
+                eng = LocalTTS(rate=self._rate, model_path=model_file, use_sapi_fallback=False)
+                self._en_cache[fname] = eng
+                return eng, pitch_off
+            except Exception:
+                pass
+        # Fallback to default English voice with deeper pitch offset so it sounds less high
+        eng = self._ensure_en()
+        return eng, float(prof.get("en_fallback_pitch", 0.0))
 
     def _ensure_en(self) -> LocalTTS | None:
         if self.en is None and self._en_default.exists():
@@ -178,23 +268,29 @@ class BilingualLocalTTS:
             self.en.rate = self._rate
         return self.en
 
-    def synthesize(self, text: str, pitch: float = 0.0, rate: float | None = None, *, out_wav: Any = None, clean: bool = True) -> bytes | Path:
+    def synthesize(self, text: str, pitch: float = 0.0, rate: float | None = None, *,
+                   out_wav: Any = None, clean: bool = True, profile: str | None = None) -> bytes | Path:
         raw = str(text or "")
         if not raw.strip():
             raise ValueError("文本清理后为空，无法合成语音")
-        actual_rate = self._rate if rate is None else _validate_rate(rate)
-        en = self._ensure_en()
+        pid = str(profile or self.profile_id).strip()
+        if pid not in VOICE_PROFILES or pid == "auto":
+            pid = "female_default"
+        prof = VOICE_PROFILES[pid]
+        base_rate = self._rate if rate is None else _validate_rate(rate)
+        actual_rate = _validate_rate(min(1.8, max(0.6, base_rate * float(prof.get("rate_mult", 1.0)))))
         with self._lock:
+            en, en_pitch_off = self._en_engine(prof)
+            en_pitch = max(-6.0, min(6.0, float(pitch) + float(en_pitch_off)))
+            zh_eng, zh_pitch_off = self._zh_engine(prof)
+            zh_pitch = max(-6.0, min(6.0, float(pitch) + float(zh_pitch_off)))
             if not _CJK_RE.search(raw):
-                en_ready = False
-                if en is not None:
-                    ok, _ = en.available()
-                    en_ready = bool(ok)
-                if en_ready:
+                en_ready = bool(en is not None and en.available()[0])
+                if en_ready and en is not None:
                     eng = _expand_acronyms(_english_clean(raw) if clean else raw.strip())
                     if not re.search(r"[A-Za-z0-9]", eng):
                         raise ValueError("文本清理后为空，无法合成语音")
-                    wav = self._bytes(en.synthesize(eng, pitch=pitch, rate=actual_rate, clean=False))
+                    wav = self._bytes(en.synthesize(eng, pitch=en_pitch, rate=actual_rate, clean=False))
                     self.last_backend = "bilingual-en-piper"
                     self.last_error = None
                     return self._finish(wav, out_wav)
@@ -208,16 +304,15 @@ class BilingualLocalTTS:
             en_ok = bool(en is not None and en.available()[0])
             for lang, seg in runs:
                 # Skip pure-punctuation runs (e.g. trailing '。' after an English term like
-                # "push。"). Piper produces 0 audio samples for punctuation-only input and
-                # SAPI also returns empty audio, which previously failed the whole sentence.
+                # "push。"). Piper returns empty audio on punctuation-only input.
                 if not re.search(r"[A-Za-z0-9\u3400-\u4dbf\u4e00-\u9fff]", seg):
                     continue
-                if lang == "en" and en_ok:
+                if lang == "en" and en_ok and en is not None:
                     eng = _expand_acronyms(seg)
-                    wav_i = self._bytes(en.synthesize(eng, pitch=pitch, rate=actual_rate, clean=False))
+                    wav_i = self._bytes(en.synthesize(eng, pitch=en_pitch, rate=actual_rate, clean=False))
                 else:
                     # `cleaned` was already normalized above; avoid running clean_text twice.
-                    wav_i = self._bytes(self.zh.synthesize(seg, pitch=pitch, rate=actual_rate, clean=False))
+                    wav_i = self._bytes(zh_eng.synthesize(seg, pitch=zh_pitch, rate=actual_rate, clean=False))
                 try:
                     arr, sr = _decode_wav(wav_i)
                     if arr.size:
