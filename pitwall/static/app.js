@@ -1721,6 +1721,8 @@
 
   /* ── 文字提问 ── */
   let chatSending = false;
+  let chatFlushing = false;
+  const chatQueue = [];
   let composing = false;
 
   function autoResizeInput() {
@@ -1733,25 +1735,60 @@
     setClass(E.chatForm, 'is-multiline', sh > 42);
   }
 
-  async function submitChat() {
-    if (chatSending) return;
+  function restoreChatText(text) {
+    if (!E.chatInput) return;
+    const cur = E.chatInput.value || '';
+    E.chatInput.value = cur.trim() ? `${text}\n${cur}` : text;
+    autoResizeInput();
+  }
+
+  function submitChat() {
+    if (!E.chatInput || composing) return;
     const text = String(E.chatInput.value || '').trim();
     if (!text) { E.chatInput.focus(); return; }
-    chatSending = true;
-    E.sendBtn.disabled = true;
+    // Clear input immediately at enqueue time: text typed while a previous request
+    // is awaiting the model is never wiped by a late completion.
+    E.chatInput.value = '';
+    autoResizeInput();
     armStick();
-    const res = await api('/api/chat', { text }, { timeout: 20000 });
-    chatSending = false;
-    E.sendBtn.disabled = false;
-    if (res && res.ok) {
-      E.chatInput.value = '';
-      autoResizeInput();
-      E.chatInput.focus();
-      if (wsStatus !== 'open') setTimeout(fetchState, 250);
-    } else {
-      stickNext = false;
-      clearTimeout(stickTimer);
-      showToast(resultMessage(res, '问题发送失败，请稍后重试'), 'error');
+    chatQueue.push({ text });
+    void flushChatQueue();
+    E.chatInput.focus();
+  }
+
+  async function flushChatQueue() {
+    if (chatFlushing) return;
+    chatFlushing = true;
+    try {
+      while (chatQueue.length && !quitting) {
+        const item = chatQueue[0];
+        chatSending = true;
+        try {
+          const res = await api('/api/chat', { text: item.text }, { timeout: 20000 });
+          chatQueue.shift();
+          if (res && res.ok) {
+            if (wsStatus !== 'open') fetchState();
+          } else {
+            restoreChatText(item.text);
+            stickNext = false;
+            clearTimeout(stickTimer);
+            showToast(resultMessage(res, '问题发送失败，内容已退回输入框'), 'error');
+            break;
+          }
+        } catch (_err) {
+          chatQueue.shift();
+          restoreChatText(item.text);
+          stickNext = false;
+          clearTimeout(stickTimer);
+          showToast('问题发送请求异常，内容已退回输入框', 'error');
+          break;
+        }
+      }
+    } finally {
+      chatSending = false;
+      chatFlushing = false;
+      if (wsStatus !== 'open' && chatQueue.length === 0) setTimeout(fetchState, 200);
+      if (chatQueue.length && !quitting) void flushChatQueue();
     }
   }
 
@@ -2682,13 +2719,18 @@
     bindPtt(E.hudPtt);
 
     // 文字输入
-    E.chatForm.addEventListener('submit', (ev) => { ev.preventDefault(); submitChat(); });
+    E.chatForm.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      if (composing || (ev && ev.isComposing)) return;
+      submitChat();
+    });
     E.chatInput.addEventListener('input', autoResizeInput);
     E.chatInput.addEventListener('compositionstart', () => { composing = true; });
     E.chatInput.addEventListener('compositionend', () => { composing = false; });
+    E.chatInput.addEventListener('blur', () => { composing = false; });
     E.chatInput.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter' && !ev.shiftKey) {
-        if (composing || ev.isComposing || ev.keyCode === 229) return;
+        if (composing || ev.isComposing || ev.keyCode === 229) { ev.preventDefault(); return; }
         ev.preventDefault();
         submitChat();
       }
