@@ -61,7 +61,7 @@
       <div class="ds-safety-card">
         <span class="eyebrow">SAFETY &amp; BOUNDARIES</span>
         <b>风格只管“怎么说”，不改“说什么”</b>
-        <p>切换风格不会覆盖 2025 规则基线、遥测事实边界、直接提问必答和输出合规护栏；你在设置里改过的自定义提示词也会保留并一起生效。</p>
+          <p>普通风格只管“怎么说”，不改“说什么”；切换不会覆盖 2025 规则基线、直接提问必答与输出合规护栏，你改过的自定义提示词也会保留并一起生效。仅法拉利两位工程师额外带有已在详情页公示的“马戏团表演”随机效果（卡顿、静默顺延补播、答非所问或错误进站要求），是明示的角色整活，不关闭规则护栏，也不代表真实车队建议。</p>
       </div>
     </aside>
 
@@ -92,6 +92,15 @@
             <button class="ds-btn ds-btn--orange" id="applyBtn" type="button">使用这个风格</button>
             <button class="ds-btn ds-btn--paper" id="ttsBtn" type="button" title="用本地语音合成试听该风格的一条代表语句（免费、不调云端）">试听代表语音</button>
             <span class="ds-action-status" id="actionStatus" role="status" aria-live="polite"></span>
+          </div>
+        </section>
+
+        <section class="ds-circus-notice" id="dCircusNotice" role="note" aria-label="马戏团表演预警" hidden>
+          <span class="ds-circus-emoji" aria-hidden="true">🤡</span>
+          <div class="ds-circus-copy">
+            <span class="eyebrow ds-circus-kicker">SHOW WARNING · 有概率出现马戏团表演</span>
+            <h3>马戏团表演预警</h3>
+            <p id="dCircusNoticeText"></p>
           </div>
         </section>
 

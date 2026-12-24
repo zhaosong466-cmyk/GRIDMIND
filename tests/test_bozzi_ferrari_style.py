@@ -24,7 +24,9 @@ def test_registry_config_and_guard_clean(tmp_path: Path) -> None:
     assert Config(tmp_path / "c.json").get("dialogue_style") == STYLE_ID
 
     st = get_style(STYLE_ID)
-    assert st.kind == "tts_prompt" and st.short_label == "Bozzi 风格"
+    assert st.kind == "tts_prompt" and st.short_label == "Bozzi 风格 🤡"
+    assert st.name.endswith("🤡") and "有概率出现马戏团表演" in st.circus_notice
+    assert "5%" in st.circus_notice and "1%" in st.circus_notice and "10%" in st.circus_notice
     assert "非 Bryan Bozzi 本人发言" in st.description and "不克隆" in st.provenance["note"]
     texts = [st.prompt_overlay, *st.preview_lines, st.tts_preview_text]
     texts += [d["engineer"] for d in st.sample_dialogues]

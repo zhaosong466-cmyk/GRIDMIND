@@ -24,7 +24,9 @@ def test_registry_config_and_guard_clean(tmp_path: Path) -> None:
     assert Config(tmp_path / "c.json").get("dialogue_style") == STYLE_ID
 
     st = get_style(STYLE_ID)
-    assert st.kind == "tts_prompt" and st.short_label == "Adami 风格"
+    assert st.kind == "tts_prompt" and st.short_label == "Adami 风格 🤡"
+    assert st.name.endswith("🤡") and "有概率出现马戏团表演" in st.circus_notice
+    assert "5%" in st.circus_notice and "1%" in st.circus_notice and "10%" in st.circus_notice
     # Honest provenance: the 2025 public subset is sparse/noisy, so keep the limits visible.
     assert "不是声称真实原话" in st.provenance["note"] and "不克隆" in st.provenance["note"]
     texts = [st.prompt_overlay, *st.preview_lines, st.tts_preview_text]

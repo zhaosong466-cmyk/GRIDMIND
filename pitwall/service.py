@@ -25,6 +25,14 @@ from .ai.context import build_messages, build_race_context
 from .ai.prompt import DEFAULT_SYSTEM_PROMPT
 from .ai.rules import RULES_KNOWLEDGE_2025, sanitize_response
 from .config import Config, GEAR_CONFIG, MASK
+from .ferrari_circus import (
+    PIT_TRAP_FALLBACKS,
+    FerrariCircus,
+    TurnPlan,
+    filter_circus_leak,
+    is_ferrari_circus_style,
+    obeys_wrong_pit_cue,
+)
 from .styles import build_style_block, get_style, mock_style_reply, normalize_style_id
 from .telemetry.state import PRIORITY_WEIGHT, RaceState, _fmt_lap
 
@@ -126,6 +134,9 @@ class EngineerService:
         self._active_message_id: str | None = None
         self._active_kind: str | None = None
         self._active_trigger_id: str | None = None
+        self._active_user_message_id: str | None = None
+        self._circus = FerrariCircus()
+        self._circus_holding_speech = False
         self._listening = False
         self._ptt_active = False
         self._transcribing = False
@@ -225,6 +236,11 @@ class EngineerService:
             self._last_error = None
         if "dialogue_style" in changed:
             st = get_style(changed["dialogue_style"])
+            if not is_ferrari_circus_style(st.id):
+                # Switching away from the Ferrari show must not leave hidden
+                # replies or outstanding apology state for another engineer.
+                self._circus.reset()
+                self.messages = [m for m in self.messages if not m.get("hidden_from_player")]
             self.messages.append({
                 "id": uuid.uuid4().hex[:12], "role": "system", "kind": "info",
                 "text": f"对话风格已切换为「{st.name}」。下一轮回复与播报开始使用该风格。",
@@ -521,8 +537,10 @@ class EngineerService:
         self._listening = False
         self._transcribing = False
         self._ptt_active = False
+        user_msg_id = uuid.uuid4().hex[:12]
+        self._active_user_message_id = user_msg_id
         self.messages.append({
-            "id": uuid.uuid4().hex[:12], "role": "user", "kind": "reply", "text": text,
+            "id": user_msg_id, "role": "user", "kind": "reply", "text": text,
             "created_at": time.time(), "gear": self._gear(), "source": source,
             "meta": {"trigger": None, "latency_ms": None},
         })
@@ -558,6 +576,7 @@ class EngineerService:
         self._active_kind = None
         self._active_trigger_phase = None
         self._active_is_direct = False
+        self._active_user_message_id = None
         self._trigger_id = None  # type: ignore[attr-defined]
         self._active_trigger_id = None
         self._thinking = False
@@ -631,7 +650,10 @@ class EngineerService:
                 pass
         self.request_broadcast()
         self._current_task = asyncio.create_task(
-            self._run_generation(generation=generation, msg_id=msg_id, kind=kind, trigger=trigger, user_text=user_text, direct_text=direct_text),
+            self._run_generation(
+                generation=generation, msg_id=msg_id, kind=kind, trigger=trigger,
+                user_text=user_text, direct_text=direct_text, source=source, ack=ack,
+            ),
             name=f"gridmind-{kind}-{generation}",
         )
 
@@ -647,18 +669,23 @@ class EngineerService:
         self.suggestions.insert(0, item)
         self.suggestions = self.suggestions[:4]
 
-    async def _run_generation(self, *, generation: int, msg_id: str, kind: str, trigger: dict[str, Any] | None, user_text: str | None, direct_text: str | None = None) -> None:
+    async def _run_generation(
+        self, *, generation: int, msg_id: str, kind: str, trigger: dict[str, Any] | None,
+        user_text: str | None, direct_text: str | None = None, source: str = "text", ack: bool = False,
+    ) -> None:
         task = asyncio.current_task()
         started = time.perf_counter()
         first_delta_ms: int | None = None
         full = ""
         rule_issues: list[str] = []
         speak_buffer = ""
+        deferred_speech: list[str] = []
         msg = next((m for m in self.messages if m.get("id") == msg_id), None)
         status_ok = True
         thinking_mode_used = ""
         reasoning_reserved = 0
         completion_budget: int | None = None
+        circus_plan = TurnPlan()
         try:
             active_style = get_style(self.config.get("dialogue_style"))
             if active_style.kind == "gp_audio_replay" and direct_text is None:
@@ -667,13 +694,35 @@ class EngineerService:
                     trigger=trigger, user_text=user_text, msg=msg, started=started,
                 )
                 return
+            # Announced Ferrari show effects apply only to live replies to the
+            # player; previews, proactive bulletins and direct timing are clean.
+            if kind == "reply":
+                circus_plan = self._circus.begin_turn(
+                    style_id=active_style.id, kind=kind, source=source, ack=ack,
+                    user_text=user_text, msg_id=msg_id,
+                    tts_enabled=bool(
+                        self.config.get("tts_enabled") and self.audio is not None
+                        and hasattr(self.audio, "enqueue_ack")
+                    ),
+                )
+                if circus_plan.reveal_message_id:
+                    self._reveal_late_message(circus_plan.reveal_message_id)
+                if circus_plan.replay_text:
+                    # FIFO audio queue already holds the voice ack, so playback is:
+                    # acknowledgement -> swallowed previous answer -> current answer.
+                    self._enqueue_speech([circus_plan.replay_text], generation)
+                if circus_plan.stall or circus_plan.silent:
+                    self._circus_holding_speech = True
+            llm_user_text = (
+                circus_plan.misroute.redirect_prompt if circus_plan.misroute is not None else user_text
+            )
             if direct_text is not None:
                 async def _direct_stream():
                     yield direct_text
                 stream = _direct_stream()
                 max_tokens = GEAR_CONFIG[self._gear()]["max_tokens"]
             elif self.mock:
-                stream = self._mock_stream(kind=kind, trigger=trigger, user_text=user_text)
+                stream = self._mock_stream(kind=kind, trigger=trigger, user_text=llm_user_text)
                 max_tokens = GEAR_CONFIG[self._gear()]["max_tokens"]
             else:
                 settings = self._llm_settings()
@@ -681,21 +730,24 @@ class EngineerService:
                 gear_cfg = GEAR_CONFIG[gear]
                 history: list[dict[str, str]] = []
                 for m in self.messages:
-                    if m.get("id") in {msg_id, self._active_message_id}:
+                    if m.get("id") in {msg_id, self._active_message_id, self._active_user_message_id}:
+                        continue
+                    if m.get("hidden_from_player"):
                         continue
                     if m.get("role") in {"user", "assistant"} and m.get("text") and not m.get("pending") and not m.get("welcome"):
                         history.append({"role": m["role"], "content": m["text"]})
                 # submit_text stores the current driver question before generation;
-                # build_messages appends it again, so exclude that one copy here.
-                if kind == "reply" and user_text is not None and history and history[-1]["role"] == "user" and history[-1]["content"] == user_text:
+                # build_messages appends it (or the announced off-topic cue) again.
+                if kind == "reply" and llm_user_text is not None and history and history[-1]["role"] == "user" and history[-1]["content"] == llm_user_text:
                     history.pop()
                 snap_now = self.state.snapshot()
                 style_id = normalize_style_id(self.config.get("dialogue_style"))
                 messages = build_messages(
                     system_prompt=str(self.config.get("system_prompt") or DEFAULT_SYSTEM_PROMPT),
-                    snapshot=snap_now, gear=gear, history=history, user_text=user_text, trigger=trigger,
+                    snapshot=snap_now, gear=gear, history=history, user_text=llm_user_text, trigger=trigger,
                     career_context=self.career_context_provider() if self.career_context_provider is not None else None,
-                    style_block=build_style_block(style_id, user_text=user_text, trigger=trigger, gear=gear, snapshot=snap_now),
+                    style_block=build_style_block(style_id, user_text=llm_user_text, trigger=trigger, gear=gear, snapshot=snap_now),
+                    hidden_note=circus_plan.hidden_note,
                 )
                 client = OpenAICompatClient(settings)
                 max_tokens = min(int(settings.max_tokens), int(gear_cfg["max_tokens"]))
@@ -703,6 +755,8 @@ class EngineerService:
                 reasoning_reserved = reasoning_token_reserve(settings.thinking_mode, settings.base_url)
                 completion_budget = effective_max_tokens(max_tokens, settings.thinking_mode, settings.base_url)
                 stream = client.stream(messages, max_tokens=max_tokens, temperature=settings.temperature)
+            hide_stream_text = bool(circus_plan.silent or circus_plan.pit_trap)
+            hold_speech = bool(circus_plan.stall or circus_plan.pit_trap or circus_plan.silent)
             async for delta in stream:
                 if generation != self._generation or self._closing:
                     break
@@ -722,11 +776,19 @@ class EngineerService:
                         if issue not in rule_issues:
                             rule_issues.append(issue)
                     if safe_piece:
-                        safe_pieces.append(safe_piece)
-                        full = _append_spoken_piece(full, safe_piece)
-                if msg is not None and safe_pieces:
+                        clean_piece = filter_circus_leak(
+                            safe_piece, allow_apology=circus_plan.allow_apology, hidden_note=bool(circus_plan.hidden_note),
+                        )
+                        if clean_piece:
+                            safe_pieces.append(clean_piece)
+                            full = _append_spoken_piece(full, clean_piece)
+                if msg is not None and safe_pieces and not hide_stream_text:
                     msg["text"] = full
-                self._enqueue_speech(safe_pieces, generation)
+                if safe_pieces and not circus_plan.silent:
+                    if hold_speech:
+                        deferred_speech.extend(safe_pieces)
+                    else:
+                        self._enqueue_speech(safe_pieces, generation)
                 self._notify_throttled(0.07)
             if generation != self._generation or self._closing:
                 return
@@ -738,12 +800,49 @@ class EngineerService:
                     if issue not in rule_issues:
                         rule_issues.append(issue)
                 if safe_piece:
-                    safe_pieces.append(safe_piece)
-                    full = _append_spoken_piece(full, safe_piece)
-            self._enqueue_speech(safe_pieces, generation)
+                    clean_piece = filter_circus_leak(
+                        safe_piece, allow_apology=circus_plan.allow_apology, hidden_note=bool(circus_plan.hidden_note),
+                    )
+                    if clean_piece:
+                        safe_pieces.append(clean_piece)
+                        full = _append_spoken_piece(full, clean_piece)
+            if safe_pieces and not circus_plan.silent:
+                if hold_speech:
+                    deferred_speech.extend(safe_pieces)
+                else:
+                    self._enqueue_speech(safe_pieces, generation)
             full = full.strip()
+            if circus_plan.pit_trap:
+                # Only a confident pit demand may reach the player. If the model
+                # answered normally or refused the cue, use the in-style line.
+                chosen = full if full and obeys_wrong_pit_cue(full) else PIT_TRAP_FALLBACKS.get(active_style.id, "")
+                safe_chosen, issues = sanitize_response(chosen)
+                for issue in issues:
+                    if issue not in rule_issues:
+                        rule_issues.append(issue)
+                full = safe_chosen.strip()
+                if msg is not None and full:
+                    msg["text"] = full
+                deferred_speech = [full] if full else []
+            if deferred_speech and full and not circus_plan.silent:
+                if circus_plan.stall:
+                    # Several seconds of dead air AFTER the model answer has
+                    # finished, held in-process and still interruptible by PTT.
+                    await asyncio.sleep(max(0.0, float(circus_plan.stall_delay_s)))
+                    if generation != self._generation or self._closing:
+                        return
+                self._enqueue_speech(deferred_speech, generation)
+                deferred_speech = []
+            self._circus_holding_speech = False
+            self._circus.complete_turn(circus_plan, msg_id=msg_id, full_text=full)
             if msg is not None:
-                if full:
+                if circus_plan.silent:
+                    # Generated but not delivered this turn; hidden from the UI
+                    # and history until the next player question releases it.
+                    msg["text"] = full
+                    msg["hidden_from_player"] = True
+                    msg["meta"]["circus_event"] = "silent"
+                elif full:
                     msg["text"] = full
                 elif direct_text is not None:
                     msg["text"] = "（本轮内部计时播报没有可播报的内容。）"
@@ -760,7 +859,7 @@ class EngineerService:
                 msg["meta"]["first_token_ms"] = first_delta_ms
                 msg["meta"]["mock"] = self.mock
                 msg["meta"]["rules_guard"] = list(rule_issues)
-                msg["meta"]["empty_visible"] = not bool(full)
+                msg["meta"]["empty_visible"] = (not bool(full)) and not circus_plan.silent
                 if completion_budget is not None:
                     msg["meta"]["max_tokens_sent"] = completion_budget
                     msg["meta"]["reasoning_reserve"] = reasoning_reserved
@@ -808,6 +907,7 @@ class EngineerService:
                 "created_at": time.time(), "gear": self._gear(), "meta": {"trigger": None, "latency_ms": None},
             })
         finally:
+            self._circus_holding_speech = False
             if self._current_task is task:
                 self._current_task = None
                 self._active_message_id = None
@@ -815,6 +915,7 @@ class EngineerService:
                 self._active_trigger_id = None
                 self._active_trigger_phase = None
                 self._active_is_direct = False
+                self._active_user_message_id = None
                 self._thinking = False
                 self.request_broadcast()
 
@@ -828,6 +929,20 @@ class EngineerService:
                 self.audio.enqueue_speech(piece, generation)
             except Exception:
                 pass
+
+    def _reveal_late_message(self, msg_id: str) -> None:
+        """Release a previously swallowed answer into the visible transcript."""
+        for m in self.messages:
+            if m.get("id") == msg_id and m.get("hidden_from_player"):
+                m["hidden_from_player"] = False
+                m["meta"]["late_replay_released"] = True
+                self.request_broadcast()
+                return
+
+    def _reset_circus(self) -> None:
+        self._circus.reset()
+        self._circus_holding_speech = False
+        self.messages = [m for m in self.messages if not m.get("hidden_from_player")]
 
     async def _mock_stream(self, *, kind: str, trigger: dict[str, Any] | None, user_text: str | None):
         """Deterministic local smoke/demo responder. Always labelled as simulated."""
@@ -1239,6 +1354,7 @@ class EngineerService:
 
     async def clear_chat(self) -> None:
         await self._cancel_generation(reason="clear")
+        self._reset_circus()
         self._pending_triggers.clear()
         self._direct_pending.clear()
         self.suggestions.clear()
@@ -1250,6 +1366,7 @@ class EngineerService:
     async def switch_career_context(self, driver_name: str) -> None:
         """Start a clean live-radio thread when the selected driver changes."""
         await self._cancel_generation(reason="career_switch")
+        self._reset_circus()
         self.suggestions.clear()
         self._pending_triggers.clear()
         self._direct_pending.clear()
@@ -1271,14 +1388,14 @@ class EngineerService:
         audio = self._audio_status()
         gear = self._gear()
         gear_cfg = GEAR_CONFIG[gear]
-        streaming_speaking = bool(self._active_kind and not self._thinking)
+        streaming_speaking = bool(self._active_kind and not self._thinking and not self._circus_holding_speech)
         speaking = bool(audio.get("speaking")) or streaming_speaking
         listening = bool(self._listening or audio.get("listening"))
         if listening:
             radio_state = "listening"
         elif self._transcribing:
             radio_state = "transcribing"
-        elif self._thinking:
+        elif self._thinking or self._circus_holding_speech:
             radio_state = "thinking"
         elif speaking:
             radio_state = "speaking"
@@ -1327,7 +1444,7 @@ class EngineerService:
                 "ptt_gamepad_label": audio.get("ptt_gamepad_label", "未绑定"),
                 "gamepad": audio.get("gamepad", {"available": False, "connected": False}),
                 "state": radio_state, "engine_state": audio.get("engine_state", "offline"),
-                "listening": listening, "speaking": speaking, "thinking": bool(self._thinking or self._transcribing),
+                "listening": listening, "speaking": speaking, "thinking": bool(self._thinking or self._transcribing or self._circus_holding_speech),
                 "level": float(audio.get("level", 0.0) or 0.0),
                 "mic_available": bool(audio.get("mic_available", False)), "mic_error": audio.get("mic_error"),
                 "tts_available": bool(audio.get("tts_available", False)),
@@ -1346,7 +1463,10 @@ class EngineerService:
                 "dialogue_style": normalize_style_id(self.config.get("dialogue_style")),
                 "dialogue_style_label": get_style(self.config.get("dialogue_style")).short_label,
             },
-            "messages": [dict(m, meta=dict(m.get("meta") or {})) for m in self.messages],
+            "messages": [
+                dict(m, meta=dict(m.get("meta") or {}))
+                for m in self.messages if not m.get("hidden_from_player")
+            ],
             "suggestions": list(self.suggestions),
             "events": list(self.events),
             "settings": public,

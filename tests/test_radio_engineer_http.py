@@ -46,8 +46,12 @@ def test_real_http_styles_lists_and_persists_all_new_engineers(tmp_path: Path) -
                 public = {x["id"]: x for x in data["styles"]}
                 assert all(sid in public for sid in new_ids)
                 assert public["bono_mercedes"]["short_label"] == "Bono 风格"
-                assert public["adami_ferrari"]["short_label"] == "Adami 风格"
-                assert public["bozzi_ferrari"]["short_label"] == "Bozzi 风格"
+                assert public["adami_ferrari"]["short_label"] == "Adami 风格 🤡"
+                assert public["bozzi_ferrari"]["short_label"] == "Bozzi 风格 🤡"
+                assert "马戏团表演" in public["adami_ferrari"]["circus_notice"]
+                assert "马戏团表演" in public["bozzi_ferrari"]["circus_notice"]
+                assert public["bono_mercedes"]["circus_notice"] == ""
+                assert public["gp_lambiase"]["circus_notice"] == ""
                 assert all(public[sid]["exemplar_count"] >= 28 for sid in new_ids)
 
                 for sid in new_ids:

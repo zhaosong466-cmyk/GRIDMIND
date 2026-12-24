@@ -205,6 +205,9 @@
     $('dName').textContent = st.name;
     $('dTagline').textContent = st.tagline || '';
     $('dDescription').textContent = st.description || '';
+    const circusNotice = st.circus_notice || '';
+    $('dCircusNotice').hidden = !circusNotice;
+    $('dCircusNoticeText').textContent = circusNotice.replace(/^🤡\s*马戏团表演预警[：:]\s*/, '');
 
     const badge = $('dBadge');
     badge.textContent = isCurrent ? '● 当前生效' : '预览中 · 点击启用';

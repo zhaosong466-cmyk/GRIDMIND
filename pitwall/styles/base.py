@@ -22,6 +22,8 @@ class DialogueStyle:
     stats: dict[str, Any] = field(default_factory=dict)
     provenance: dict[str, Any] = field(default_factory=dict)
     tts_preview_text: str = ""
+    # Optional, openly announced role-play warning shown on /styles (e.g. Ferrari).
+    circus_notice: str = ""
 
     def to_public_dict(self) -> dict[str, Any]:
         """Serializable, secret-free representation for the /styles page."""
@@ -39,5 +41,6 @@ class DialogueStyle:
             "tts_preview_text": self.tts_preview_text or (self.preview_lines[0] if self.preview_lines else ""),
             "stats": dict(self.stats),
             "provenance": dict(self.provenance),
+            "circus_notice": self.circus_notice,
             "exemplar_count": len(self.exemplars),
         }

@@ -339,8 +339,8 @@ SAMPLE_DIALOGUES = [
 
 BOZZI_FERRARI_STYLE = DialogueStyle(
     id="bozzi_ferrari",
-    name="Bozzi · 波奇（法拉利比赛工程师风格）",
-    short_label="Bozzi 风格",
+    name="Bozzi · 波奇（法拉利比赛工程师风格）🤡",
+    short_label="Bozzi 风格 🤡",
     english="BRYAN BOZZI · FERRARI RACE ENGINEER STYLE",
     tagline="清亮冷静的技术流工程师：短句、数据、可测试的驾驶建议，礼貌的 please 后面是果断的 full push；中文为主，术语留英文。",
     description=(
@@ -349,8 +349,9 @@ BOZZI_FERRARI_STYLE = DialogueStyle(
         "报清 deg/graining、轮胎年龄与弯角损失，给只改一个动作的可测试建议，用重复的 plan B / full push 确认关键决策；"
         "改不了的事不忽悠，团队失误简短道歉后立刻向前。输出以简体中文为主，保留 plan B、full push、deg、box 等术语；"
         "仅模仿沟通风格，非 Bryan Bozzi 本人发言，不克隆其声音。"
+        "角色附加效果：有概率出现“马戏团表演”（卡顿、静默顺延补播、答非所问或错误进站指令），均会在页面提前公示，属于整活演出，不代表真实工程师或法拉利车队。"
     ),
-    tags=("中文为主·术语英文", "数据驱动冷静派", "重复关键口令", "可测试驾驶反馈", "务实不忽悠", "非本人发言"),
+    tags=("中文为主·术语英文", "数据驱动冷静派", "重复关键口令", "可测试驾驶反馈", "务实不忽悠", "非本人发言", "🤡 有概率马戏团表演"),
     kind="tts_prompt",
     prompt_overlay=PROMPT_OVERLAY,
     stats={
@@ -384,4 +385,12 @@ BOZZI_FERRARI_STYLE = DialogueStyle(
         "这些圈很好，Charles。这个好，nice and clean，就照这样跑，我们把节奏保持住。",
     ),
     tts_preview_text="可以，Charles。full push，full push，please。现在真的别再留任何余量了，把每一圈都做到极致，我这边一直帮你盯着数据。",
+    circus_notice=(
+        "🤡 马戏团表演预警：选择 Bozzi 即表示你知道这位法拉利工程师有概率出现马戏团表演——"
+        "语音提问后有 5% 概率在回答前多卡顿几秒；1% 概率本轮静默，下一次提问时把上一条和当前回答连起来补播；"
+        "1% 概率一本正经地要求你在错误时机立刻进站；当你索要数据时有 10% 概率答非所问，"
+        "不瞎编数字，而是一本正经地讲起另一项遥测（例如问圈速却答轮胎损耗）。"
+        "他当时绝不会承认答错、卡顿或整活；只有你明确指出他错了，下一轮才可能道歉，没被发现就继续理直气壮。"
+        "这是角色化“马戏团表演”，不是真实 Bozzi 或法拉利的专业建议。"
+    ),
 )

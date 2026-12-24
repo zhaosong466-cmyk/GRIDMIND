@@ -317,6 +317,7 @@ def build_messages(
     *, system_prompt: str, snapshot: dict[str, Any], gear: str, history: list[dict[str, str]],
     user_text: str | None = None, trigger: dict[str, Any] | None = None,
     career_context: str | None = None, style_block: str = "",
+    hidden_note: str | None = None,
 ) -> list[dict[str, str]]:
     """Build the chat completion request sent to the OpenAI-compatible endpoint."""
     context = build_race_context(snapshot, gear=gear, trigger=trigger)
@@ -347,4 +348,8 @@ def build_messages(
         })
     elif user_text is not None:
         messages.append({"role": "user", "content": user_text})
+    if hidden_note and hidden_note.strip():
+        # Appended last for recency. Used only by the announced Ferrari show
+        # director; ordinary styles never pass this argument.
+        messages.append({"role": "system", "content": hidden_note.strip()})
     return messages

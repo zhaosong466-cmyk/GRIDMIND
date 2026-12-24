@@ -179,6 +179,28 @@ h1, h2, h3, p, dl, dd, dt { margin: 0; }
 .ds-hero-actions { display: flex; align-items: center; gap: 12px; margin-top: 18px; flex-wrap: wrap; }
 .ds-action-status { font-size: 12.5px; color: var(--lime); }
 
+/* ── 法拉利“马戏团表演”明示预警：直接用系统 emoji 字体，不画自绘图案 ── */
+.ds-circus-notice {
+  display: flex; align-items: flex-start; gap: 16px;
+  padding: 17px 20px 18px; border-radius: 12px;
+  border: 1px solid rgba(255, 178, 36, 0.62);
+  background:
+    radial-gradient(520px 160px at 0% 0%, rgba(255, 178, 36, 0.16), transparent 72%),
+    linear-gradient(135deg, rgba(255, 90, 31, 0.085), rgba(255, 178, 36, 0.045));
+  box-shadow: inset 4px 0 0 var(--amber);
+}
+.ds-circus-emoji {
+  font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 36px; line-height: 1.1; flex-shrink: 0;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.35));
+}
+.ds-circus-copy { min-width: 0; }
+.ds-circus-kicker { color: var(--amber); font-weight: 700; letter-spacing: .12em; }
+.ds-circus-copy h3 { margin: 5px 0 6px; font-size: 17px; color: #FFE3A6; letter-spacing: .02em; }
+.ds-circus-copy p { color: #F3D9AE; font-size: 13px; line-height: 1.75; max-width: 1030px; }
+/* 左栏选项里的 🤡 也走系统 emoji 字体，标题末尾直接显示真实字符。 */
+.ds-style-item-top b { font-family: var(--font-ui), "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji"; }
+
 .ds-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 18px; align-items: start; }
 .ds-card {
   background: var(--panel); border: 1px solid var(--line-2); border-radius: 12px; overflow: hidden;
