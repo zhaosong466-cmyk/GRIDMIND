@@ -10,7 +10,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from build_dataset import Fbank, kmeans_cosine, pitch_and_energy  # noqa: E402
-from fetch_corpus import safe_url  # noqa: E402
+from fetch_corpus import check_allowed_url, safe_url  # noqa: E402
 from refine_corpus import text_unreliability  # noqa: E402
 
 
@@ -20,6 +20,22 @@ def test_safe_url_handles_non_ascii_and_keeps_escapes() -> None:
     assert "S%C3%A3o_Paulo" in fixed and fixed.startswith("https://")
     already = "https://example.com/a%20b/c.mp3?x=1"
     assert safe_url(already) == already
+
+
+def test_fetch_allows_only_https_openf1_and_official_media_hosts() -> None:
+    import pytest
+
+    check_allowed_url("https://api.openf1.org/v1/team_radio?session_key=1")
+    check_allowed_url("https://livetiming.formula1.com/static/2025/x.mp3")
+    for bad in (
+        "http://api.openf1.org/v1/sessions?year=2025",
+        "file:///C:/Windows/win.ini",
+        "https://evil.example/x.mp3",
+        "https://user:pass@api.openf1.org/v1/sessions",
+        "https://api.openf1.org.evil.example/v1/sessions",
+    ):
+        with pytest.raises(ValueError):
+            check_allowed_url(bad)
 
 
 def test_fbank_and_cosine_kmeans_shapes() -> None:

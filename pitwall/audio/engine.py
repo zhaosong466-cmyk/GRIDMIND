@@ -251,6 +251,12 @@ class AudioEngine:
         if style in ("gp_audio_replay", "gp_lambiase_en"):
             # Both use northern English male baritone (~119 Hz natural pitch).
             return "male_clear"
+        if style == "bono_mercedes":
+            return "bono_warm"
+        if style == "adami_ferrari":
+            return "adami_steady"
+        if style == "bozzi_ferrari":
+            return "bozzi_clear"
         # Original default and English-original keep the original female voice ("其他与原版不变").
         return "female_default"
 

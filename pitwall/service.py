@@ -1127,6 +1127,12 @@ class EngineerService:
                 result = self.audio.preview_tts(line, profile_id="gp_baritone")
             elif st.id == "gp_lambiase_en":
                 result = self.audio.preview_tts(line, profile_id="male_clear")
+            elif st.id == "bono_mercedes":
+                result = self.audio.preview_tts(line, profile_id="bono_warm")
+            elif st.id == "adami_ferrari":
+                result = self.audio.preview_tts(line, profile_id="adami_steady")
+            elif st.id == "bozzi_ferrari":
+                result = self.audio.preview_tts(line, profile_id="bozzi_clear")
             else:
                 result = self.audio.preview_tts(line)
         except TypeError:

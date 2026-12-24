@@ -28,6 +28,11 @@ AUDIO_DIR = CACHE / "audio"
 PARTS_DIR = CACHE / "parts"
 BASE = "https://api.openf1.org/v1"
 UA = "Mozilla/5.0 (GRIDMIND GP style research; local non-commercial)"
+API_HOSTS = frozenset({"api.openf1.org"})
+MEDIA_HOSTS = frozenset({"livetiming.formula1.com"})
+# Hard caps: this tool only ever needs small JSON metadata pages and short radio MP3s.
+MAX_API_BYTES = 8 * 1024 * 1024
+MAX_MEDIA_BYTES = 10 * 1024 * 1024
 
 
 def safe_url(url: str) -> str:
@@ -36,14 +41,29 @@ def safe_url(url: str) -> str:
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, parts.query, parts.fragment))
 
 
-def http_get(url: str, timeout: float = 25.0, retries: int = 5) -> tuple[int, bytes, str]:
+def check_allowed_url(url: str) -> None:
+    """Refuse plaintext, credentialed or off-allowlist downloads."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or parts.username or parts.password:
+        raise ValueError(f"refusing non-HTTPS or credentialed URL: {parts.scheme}://{parts.netloc}")
+    if parts.hostname not in API_HOSTS | MEDIA_HOSTS:
+        raise ValueError(f"refusing off-allowlist host: {parts.hostname}")
+
+
+def http_get(url: str, timeout: float = 25.0, retries: int = 5, max_bytes: int = MAX_API_BYTES) -> tuple[int, bytes, str]:
     url = safe_url(url)
+    check_allowed_url(url)
     last_err = ""
     for attempt in range(retries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA})
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                body = resp.read()
+                declared = resp.headers.get("Content-Length", "")
+                if declared.isdigit() and int(declared) > max_bytes:
+                    raise ValueError(f"response too large ({declared} > {max_bytes} bytes): {url[:100]}")
+                body = resp.read(max_bytes + 1)
+                if len(body) > max_bytes:
+                    raise ValueError(f"response exceeded {max_bytes} bytes: {url[:100]}")
                 ctype = resp.headers.get("Content-Type", "")
                 return resp.status, body, ctype
         except urllib.error.HTTPError as exc:
@@ -156,7 +176,7 @@ def main(argv: list[str] | None = None) -> None:
         if dest.exists() and dest.stat().st_size > 1024:
             return key, True, dest.stat().st_size
         try:
-            st, body, ctype = http_get(url, timeout=30.0, retries=4)
+            st, body, ctype = http_get(url, timeout=30.0, retries=4, max_bytes=MAX_MEDIA_BYTES)
             if st == 200 and len(body) > 512 and ("audio" in ctype or body[:3] == b"ID3" or body[:2] == b"\xff\xfb"):
                 tmp = dest.with_suffix(".mp3.part")
                 tmp.write_bytes(body)

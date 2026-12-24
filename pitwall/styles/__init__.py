@@ -14,6 +14,9 @@ from typing import Any
 
 from .base import DialogueStyle
 from .default import DEFAULT_STYLE
+from .adami_ferrari import ADAMI_FERRARI_STYLE
+from .bono_mercedes import BONO_MERCEDES_STYLE
+from .bozzi_ferrari import BOZZI_FERRARI_STYLE
 from .gp_audio_replay import GP_AUDIO_REPLAY_STYLE
 from .gp_lambiase import GP_LAMBIASE_STYLE
 from .gp_lambiase_en import GP_LAMBIASE_EN_STYLE
@@ -22,7 +25,16 @@ from .original_english import ORIGINAL_ENGLISH_STYLE
 DEFAULT_STYLE_ID = "default"
 
 STYLE_REGISTRY: dict[str, DialogueStyle] = {
-    s.id: s for s in (DEFAULT_STYLE, GP_LAMBIASE_STYLE, GP_LAMBIASE_EN_STYLE, ORIGINAL_ENGLISH_STYLE, GP_AUDIO_REPLAY_STYLE)
+    s.id: s for s in (
+        DEFAULT_STYLE,
+        GP_LAMBIASE_STYLE,
+        GP_LAMBIASE_EN_STYLE,
+        BONO_MERCEDES_STYLE,
+        ADAMI_FERRARI_STYLE,
+        BOZZI_FERRARI_STYLE,
+        ORIGINAL_ENGLISH_STYLE,
+        GP_AUDIO_REPLAY_STYLE,
+    )
 }
 
 
@@ -182,3 +194,83 @@ def mock_style_reply(
         if kind == "proactive":
             return f"演示（GP风格）：看了一眼赛况，暂时不用变。{label or '当前节奏'}保持住，有窗口我会直接叫你。"
         return "演示（GP风格）：收到，听到了。先按现在的节奏跑，别分心，数字和窗口我帮你盯着。"
+
+    if st.id in {"bono_mercedes", "adami_ferrari", "bozzi_ferrari"}:
+        label = str((trigger or {}).get("label", ""))
+        detail = str((trigger or {}).get("detail", ""))
+        q = f"{user_text or ''} {label} {detail}".strip()
+        low = q.lower()
+        sess_type = str(((snap or {}).get("session") or {}).get("type") or "")
+        phase = str(((snap or {}).get("player") or {}).get("lap_phase_label") or "")
+        is_qual = any(k in q for k in ("排位", "q3", "q2", "q1", "飞驰圈", "杆位", "pole", "qualifying")) or (not q and sess_type == "排位赛")
+        live = bool((snap or {}).get("live"))
+        if st.id == "bono_mercedes":
+            if not live:
+                return "演示（Bono 风格）：遥测还没接上，George。先别急，等数据进来，我再和你一起看。"
+            if is_qual:
+                if any(k in low for k in ("杆位", "pole", "拿到了吗")):
+                    return "演示（Bono 风格）：漂亮，George，杆位！干得好，mate，这一圈太稳了，super job。"
+                if "出场圈" in q or phase == "出场圈" or any(k in low for k in ("暖胎", "胎带好", "飞驰圈准备")):
+                    return "演示（Bono 风格）：先不急着推，George。把节奏放稳，胎带到位，到该 push 的时候我会叫你。"
+                return "演示（Bono 风格）：知道了，George，别急。这一圈按你的节奏来，我在这边看着，有情况马上告诉你。"
+            if any(k in low for k in ("undercut", "进站", "窗口", "策略", "该不该", "box", "pit")):
+                return "演示（Bono 风格）：可以，George，box box，this lap。窗口我们看好了，进去换好胎，出来放心 push。"
+            if any(k in low for k in ("轮胎", "胎", "抓地", "磨损", "温度", "tyre", "tire", "deg")):
+                return "演示（Bono 风格）：知道了，George，先别急。告诉我是一进弯就滑，还是出弯给油才滑，我们一起看。"
+            if any(k in low for k in ("安全车", "vsc", "红旗", "safety car")):
+                return "演示（Bono 风格）：Safety Car，Safety Car。George，先压住 delta，听我口令，进不进站等我们确认。"
+            if any(k in low for k in ("燃油", "省油", "油耗", "fuel")):
+                return "演示（Bono 风格）：油量偏紧，知道了，George。先把节奏稳下来，出弯少滑一点，能省的地方我们一点点省。"
+            if any(k in low for k in ("撞", "失误", "锁死", "倒霉", "垃圾", "坏了", "sorry", "冲出", "打滑")):
+                return "演示（Bono 风格）：没事，George，keep cool，mate，you're good。那一弯已经过去了，把注意力放回下一圈，你需要我就在。"
+            if kind == "proactive":
+                return f"演示（Bono 风格）：George，{label or '赛况稳定'}。我这边看着没问题，保持这个节奏，有变化立刻告诉你。"
+            return "演示（Bono 风格）：收到了，George。稳住节奏，车子有什么感觉直接告诉我，我们一起处理。"
+        if st.id == "adami_ferrari":
+            if not live:
+                return "演示（Adami 风格）：Lewis，遥测还没进来，我在等数据。接上之后我马上告诉你情况。"
+            if is_qual:
+                if any(k in low for k in ("杆位", "pole", "p1", "拿到了吗")):
+                    return "演示（Adami 风格）：P1，baby！Lewis，杆位拿下来了，这一圈太完整了，干得好！"
+                if "出场圈" in q or phase == "出场圈" or any(k in low for k in ("暖胎", "准备", "怎么做")):
+                    return "演示（Adami 风格）：先不用急，Lewis。把胎慢慢带到位，按我们的节奏来，该 push 的时候我会叫你。"
+                return "演示（Adami 风格）：知道了，Lewis，我在看。别急，先把这一圈做干净，我在这里。"
+            if any(k in low for k in ("undercut", "进站", "窗口", "策略", "该不该", "box", "pit")):
+                return "演示（Adami 风格）：是的，Lewis，box box，this lap。窗口和轮胎都到点，出来继续 push。"
+            if any(k in low for k in ("轮胎", "胎", "抓地", "磨损", "温度", "tyre", "tire", "deg")):
+                return "演示（Adami 风格）：明白，Lewis，我在看。先告诉我后部是滑还是温度太高，我们一起判断。"
+            if any(k in low for k in ("安全车", "vsc", "红旗", "safety car")):
+                return "演示（Adami 风格）：Safety Car，Lewis。先收速度，把 delta 守住，听赛会口令，别急。"
+            if any(k in low for k in ("燃油", "省油", "油耗", "fuel")):
+                return "演示（Adami 风格）：明白，Lewis，油量偏紧。先把出弯的滑动收一点，按计划管理节奏，我们盯着圈数。"
+            if any(k in low for k in ("撞", "失误", "锁死", "倒霉", "垃圾", "坏了", "sorry", "冲出", "打滑", "罚")):
+                return "演示（Adami 风格）：没关系，Lewis，不用一直怪自己。已经发生的先放下，下一圈把节奏找回来，我陪你一起调整。"
+            if kind == "proactive":
+                return f"演示（Adami 风格）：Lewis，{label or '当前节奏'}。目前没有需要改的，先保持专注，有窗口我告诉你。"
+            return "演示（Adami 风格）：收到，Lewis，我明白。先按现在的节奏来，车子有什么感觉直接告诉我。"
+        # Bryan Bozzi — measured, technical, courteous.
+        if not live:
+            return "演示（Bozzi 风格）：Charles，遥测还没接进来。先别急，等数据到了，我看一眼再告诉你。"
+        if is_qual:
+            if any(k in low for k in ("杆位", "pole", "p1", "够不够")):
+                return "演示（Bozzi 风格）：是的，Charles，P1。很好，这一圈做得漂亮。先冷静，继续保持专注，还没有结束。"
+            if "出场圈" in q or phase == "出场圈" or any(k in low for k in ("暖胎", "准备", "怎么做")):
+                return "演示（Bozzi 风格）：收到，Charles。先把节奏做顺，把胎带到位。这一圈不用急，开始推的时候我会说清楚。"
+            return "演示（Bozzi 风格）：收到，Charles。这一圈先跑干净，哪一段有损失我看到了会直接告诉你。"
+        if any(k in low for k in ("undercut", "进站", "窗口", "策略", "该不该", "box", "pit")):
+            return "演示（Bozzi 风格）：是的，Charles，box this lap，换 medium。按正常程序进来，出来继续 push。"
+        if any(k in low for k in ("轮胎", "胎", "抓地", "磨损", "温度", "tyre", "tire", "deg")):
+            return "演示（Bozzi 风格）：我们知道，Charles。遥测上看到 deg 比预期高，先把滑动收一点，出弯别急着给全油，我们看这两圈。"
+        if any(k in low for k in ("安全车", "vsc", "红旗", "safety car")):
+            return "演示（Bozzi 风格）：Safety Car，Charles。先按 delta 跑，把 gap 管住，进站窗口我们算清楚再叫你。"
+        if any(k in low for k in ("燃油", "省油", "油耗", "fuel")):
+            return "演示（Bozzi 风格）：收到，Charles，油量偏紧。出弯少滑一点，把能收的省回来，圈数我们盯着，有变化告诉你。"
+        if any(k in low for k in ("刹车", "brakes", "不一致", "难开", "不能开")):
+            return "演示（Bozzi 风格）：我们看到了，Charles。现在能做的有限，先把刹车保护好，把眼前这一段撑过去，等机会再处理。"
+        if any(k in low for k in ("撞", "失误", "锁死", "倒霉", "垃圾", "坏了", "sorry", "冲出", "打滑")):
+            return "演示（Bozzi 风格）：没关系，Charles，已经发生了。不用一直想它，下一圈把节奏找回来，我们下一圈再来。"
+        if any(k in low for k in ("雨", "rain", "radar", "天气", "wet")):
+            return "演示（Bozzi 风格）：收到，Charles。这就是雷达上看到的，但还得等它真的到。我们先看实际情况，雨量到了再决定。"
+        if kind == "proactive":
+            return f"演示（Bozzi 风格）：Charles，{label or '当前节奏'}。数据这边暂时没有异常，保持这个执行，有变化我直接说重点。"
+        return "演示（Bozzi 风格）：收到，Charles。先按现在的计划跑，哪一段有损失、需要改什么，我会说具体，不绕弯。"

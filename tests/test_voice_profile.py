@@ -16,6 +16,9 @@ def test_config_tts_voice_profile_validation(tmp_path: Path) -> None:
     assert cfg.get("tts_voice_profile") == "auto"
     cfg.update({"tts_voice_profile": "gp_baritone"})
     assert Config(tmp_path / "cfg.json").get("tts_voice_profile") == "gp_baritone"
+    for pid in ("bono_warm", "adami_steady", "bozzi_clear"):
+        cfg.update({"tts_voice_profile": pid})
+        assert Config(tmp_path / "cfg.json").get("tts_voice_profile") == pid
     cfg.update({"tts_voice_profile": "unknown-voice"})
     assert cfg.get("tts_voice_profile") == "auto"
 
@@ -34,6 +37,18 @@ def test_audio_engine_auto_voice_profile_mapping(tmp_path: Path) -> None:
 
     cfg._data["dialogue_style"] = "gp_audio_replay"
     assert engine._desired_voice_profile() == "male_clear"
+
+    # New radio styles follow a matching generic male preset (never the female default).
+    expected = {"bono_mercedes": "bono_warm", "adami_ferrari": "adami_steady", "bozzi_ferrari": "bozzi_clear"}
+    for style_id, pid in expected.items():
+        cfg._data.pop("tts_voice_profile", None)
+        cfg._data["tts_voice_profile"] = "auto"
+        cfg._data["dialogue_style"] = style_id
+        assert engine._desired_voice_profile() == pid
+        assert VOICE_PROFILES[pid]["zh_model"] == "zh_CN-chaowen-medium.onnx"
+        assert VOICE_PROFILES[pid]["en_model"] == "en_GB-northern_english_male-medium.onnx"
+        assert -3.0 <= VOICE_PROFILES[pid]["zh_pitch"] <= 0.0
+        assert 0.95 <= VOICE_PROFILES[pid]["rate_mult"] <= 1.08
 
     # Original styles keep original voice unless user explicitly overrides
     for s in ("default", "original_english"):
@@ -100,7 +115,24 @@ def test_service_style_preview_uses_gp_baritone_for_gp_style(tmp_path: Path) -> 
         assert fake.calls and fake.calls[-1][1] == "gp_baritone"
         await svc.preview_style_tts("gp_lambiase_en")
         assert fake.calls and fake.calls[-1][1] == "male_clear"
+        for sid, pid in (("bono_mercedes", "bono_warm"), ("adami_ferrari", "adami_steady"), ("bozzi_ferrari", "bozzi_clear")):
+            await svc.preview_style_tts(sid)
+            assert fake.calls and fake.calls[-1][1] == pid
     asyncio.run(run())
+
+
+def test_new_radio_profiles_synthesize_with_generic_piper_male() -> None:
+    piper_dir = Path(__file__).resolve().parents[1] / "models" / "piper"
+    if not (piper_dir / "zh_CN-chaowen-medium.onnx").exists() or not (piper_dir / "en_GB-northern_english_male-medium.onnx").exists():
+        pytest.skip("Male voice models not downloaded in this environment")
+    tts = BilingualLocalTTS(rate=1.0)
+    for pid in ("bono_warm", "adami_steady", "bozzi_clear"):
+        wav = tts.synthesize("收到，box box。稳住节奏，push now。", profile=pid)
+        with wave.open(io.BytesIO(wav), "rb") as wf:
+            assert wf.getnchannels() == 1 and wf.getnframes() > 16000
+        assert tts.last_backend == "bilingual-piper", pid
+        # Preview override never mutates the persisted/current profile.
+        assert tts.profile_id == "female_default"
 
 
 def test_gp_lambiase_en_block_scene_matching_and_rule_guard() -> None:

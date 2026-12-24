@@ -62,6 +62,28 @@ VOICE_PROFILES: dict[str, dict[str, Any]] = {
         "en_model": EN_MALE_MODEL,
         "zh_pitch": 0.0, "en_pitch": 0.0, "en_fallback_pitch": 0.0, "rate_mult": 1.0,
     },
+    # Generic Piper male voices tuned from measured speaking pitch/rate; never voice clones.
+    "bono_warm": {
+        "label": "Bono 风温厚男声（通用男中音调音）",
+        "zh_model": ZH_MALE_MODEL,
+        "en_model": EN_MALE_MODEL,
+        # Measured Bono F0 median ~129 Hz, brisk median ~3.32 words/s.
+        "zh_pitch": -2.8, "en_pitch": 0.0, "en_fallback_pitch": -2.5, "rate_mult": 1.04,
+    },
+    "adami_steady": {
+        "label": "Adami 风低沉稳速男声（通用男中音调音）",
+        "zh_model": ZH_MALE_MODEL,
+        "en_model": EN_MALE_MODEL,
+        # Measured Adami F0 median ~127 Hz, slower median ~2.96 words/s.
+        "zh_pitch": -2.9, "en_pitch": 0.0, "en_fallback_pitch": -2.5, "rate_mult": 0.98,
+    },
+    "bozzi_clear": {
+        "label": "Bozzi 风清亮男声（通用男声调音）",
+        "zh_model": ZH_MALE_MODEL,
+        "en_model": EN_MALE_MODEL,
+        # Measured Bozzi F0 median ~148 Hz (brighter, stable), median ~3.05 words/s.
+        "zh_pitch": -1.1, "en_pitch": 0.0, "en_fallback_pitch": -1.0, "rate_mult": 1.02,
+    },
 }
 
 VALID_VOICE_PROFILES = set(VOICE_PROFILES.keys())
