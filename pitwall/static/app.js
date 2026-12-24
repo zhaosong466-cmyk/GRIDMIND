@@ -1185,7 +1185,7 @@
       const timeEl = document.createElement('time');
       timeEl.className = 'sys-time';
       node.append(r1, textEl, timeEl, r2);
-      node.__gm = { role, kind, textEl, timeEl, metaEl: null, gearEl: null, latencyEl: null };
+      node.__gm = { role, kind, textEl, timeEl, metaEl: null, gearEl: null, latencyEl: null, clipBtn: null, clipIds: [] };
       return node;
     }
     const isUser = role === 'user';
@@ -1206,17 +1206,52 @@
     textEl.className = 'msg-text';
     textEl.textContent = text;
     bubble.appendChild(textEl);
+    let clipBtn = null;
+    if (!isUser) {
+      clipBtn = document.createElement('button');
+      clipBtn.type = 'button';
+      clipBtn.className = 'gp-clip-replay';
+      clipBtn.hidden = true;
+      clipBtn.addEventListener('click', async () => {
+        const ids = node.__gm && Array.isArray(node.__gm.clipIds) ? node.__gm.clipIds : [];
+        if (!ids.length || clipBtn.disabled) return;
+        clipBtn.disabled = true;
+        try {
+          const resp = await fetch('/api/gp-voice/replay', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ clip_ids: ids }),
+          });
+          const data = await resp.json();
+          showToast(data.message || (data.ok ? '正在重播原声' : '原声播放失败'), data.ok ? 'success' : 'error');
+        } catch (_err) {
+          showToast('原声播放请求未送达本地服务', 'error');
+        } finally {
+          setTimeout(() => { clipBtn.disabled = false; }, 600);
+        }
+      });
+      bubble.appendChild(clipBtn);
+    }
     main.append(meta, bubble);
     const avatar = createAvatar(role, kind);
     if (isUser) node.append(main, avatar); else node.append(avatar, main);
-    node.__gm = { role, kind, textEl, timeEl, metaEl: meta, gearEl, latencyEl };
+    node.__gm = { role, kind, textEl, timeEl, metaEl: meta, gearEl, latencyEl, clipBtn, clipIds: [] };
+    syncClipReplayBtn(node.__gm, m, role);
     return node;
+  }
+
+  function syncClipReplayBtn(g, m, role) {
+    if (!g || !g.clipBtn) return;
+    const ids = (role === 'assistant' && m.meta && Array.isArray(m.meta.gp_clip_ids)) ? m.meta.gp_clip_ids.filter(Boolean) : [];
+    g.clipIds = ids;
+    setHidden(g.clipBtn, !ids.length || Boolean(m.pending));
+    if (ids.length) setText(g.clipBtn, `↻ 重播 GP 原声（${ids.length} 段）`);
   }
 
   function syncMessageNode(node, m, role) {
     const g = node.__gm;
     const text = String(m.text === undefined || m.text === null ? '' : m.text);
     if (g.textEl.textContent !== text) g.textEl.textContent = text;
+    syncClipReplayBtn(g, m, role);
     if (g.timeEl) {
       const clock = fmtClock(m.created_at);
       if (g.timeEl.textContent !== clock) g.timeEl.textContent = clock;

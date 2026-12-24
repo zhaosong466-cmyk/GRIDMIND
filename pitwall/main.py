@@ -513,6 +513,9 @@ class GridMindServer:
         app.router.add_post("/api/styles/select", self._api_styles_select)
         app.router.add_post("/api/styles/tts", self._api_styles_tts)
         app.router.add_post("/api/styles/trial", self._api_styles_trial)
+        app.router.add_get("/api/gp-voice", self._api_gp_voice_catalog)
+        app.router.add_get("/api/gp-voice/audio/{clip_id}", self._api_gp_voice_audio)
+        app.router.add_post("/api/gp-voice/replay", self._api_gp_voice_replay)
         app.router.add_get("/hub.js", self._static_root_file)
         app.router.add_get("/hub.css", self._static_root_file)
         app.router.add_get("/career.js", self._static_root_file)
@@ -640,6 +643,31 @@ class GridMindServer:
         if result.get("ok"):
             return self._jok(ok=True, message=str(result.get("message") or "试跑完成"), **extra)
         return self._jerr(str(result.get("message") or "试跑失败"), status=400, **extra)
+
+    async def _api_gp_voice_catalog(self, request: web.Request) -> web.Response:
+        from . import gp_voice
+        clips = gp_voice.catalog_summary()
+        return self._jok(ok=True, count=len(clips), clips=clips)
+
+    async def _api_gp_voice_audio(self, request: web.Request) -> web.Response:
+        from . import gp_voice
+        clip_id = str(request.match_info.get("clip_id") or "")
+        # Reject path-like IDs immediately; only exact catalog IDs resolve.
+        if "/" in clip_id or "\\" in clip_id or ".." in clip_id:
+            return self._jerr("无效片段 ID", status=400)
+        p = gp_voice.clip_mp3_path(clip_id)
+        if p is None:
+            return self._jerr("原声片段不存在", status=404)
+        return web.FileResponse(p, headers={"Content-Type": "audio/mpeg", "Cache-Control": "private, max-age=3600"})
+
+    async def _api_gp_voice_replay(self, request: web.Request) -> web.Response:
+        body = await self._read_json(request)
+        raw = body.get("clip_ids")
+        ids = raw if isinstance(raw, list) else ([raw] if isinstance(raw, str) else [])
+        result = await self.service.replay_gp_clips([str(x) for x in ids])
+        if result.get("ok"):
+            return self._jok(ok=True, message=str(result.get("message") or "正在播放原声"))
+        return self._jerr(str(result.get("message") or "原声播放失败"), status=503)
 
     async def _healthz(self, request: web.Request) -> web.Response:
         return web.json_response({"ok": True, "app": APP_NAME, "version": __version__})

@@ -14,12 +14,14 @@ from typing import Any
 
 from .base import DialogueStyle
 from .default import DEFAULT_STYLE
+from .gp_audio_replay import GP_AUDIO_REPLAY_STYLE
 from .gp_lambiase import GP_LAMBIASE_STYLE
+from .original_english import ORIGINAL_ENGLISH_STYLE
 
 DEFAULT_STYLE_ID = "default"
 
 STYLE_REGISTRY: dict[str, DialogueStyle] = {
-    s.id: s for s in (DEFAULT_STYLE, GP_LAMBIASE_STYLE)
+    s.id: s for s in (DEFAULT_STYLE, GP_LAMBIASE_STYLE, ORIGINAL_ENGLISH_STYLE, GP_AUDIO_REPLAY_STYLE)
 }
 
 
@@ -90,7 +92,7 @@ def build_style_block(
 ) -> str:
     """Compose the style overlay appended for a non-default dialogue style."""
     st = get_style(style_id)
-    if st.id == DEFAULT_STYLE_ID:
+    if st.id == DEFAULT_STYLE_ID or st.kind == "gp_audio_replay":
         return ""
     trig_text = f"{(trigger or {}).get('label', '')} {(trigger or {}).get('detail', '')}" if trigger else ""
     query = f"{user_text or ''} {trig_text}".strip()

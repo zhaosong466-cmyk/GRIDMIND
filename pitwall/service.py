@@ -20,7 +20,8 @@ from .ai.client import (
     effective_max_tokens,
     reasoning_token_reserve,
 )
-from .ai.context import build_messages
+from . import gp_voice
+from .ai.context import build_messages, build_race_context
 from .ai.prompt import DEFAULT_SYSTEM_PROMPT
 from .ai.rules import RULES_KNOWLEDGE_2025, sanitize_response
 from .config import Config, GEAR_CONFIG, MASK
@@ -52,7 +53,9 @@ def _pop_speakable(buffer: str, *, flush: bool = False) -> tuple[list[str], str]
     pieces: list[str] = []
     rest = buffer
     while rest:
-        match = re.search(r"[。！？!?；;\n]+", rest)
+        # Split on CJK punctuation and on English sentence periods followed by space
+        # (excluding decimals like 1.5 or positions like P3. where digit precedes dot).
+        match = re.search(r"[。！？!?；;\n]+|(?<!\d)\.(?=\s)", rest)
         if match:
             end = match.end()
             piece, rest = rest[:end].strip(), rest[end:].lstrip()
@@ -82,6 +85,17 @@ def _pop_speakable(buffer: str, *, flush: bool = False) -> tuple[list[str], str]
         if re.search(r"[\u4e00-\u9fffA-Za-z0-9]", plain):
             cleaned.append(p)
     return cleaned, rest
+
+
+
+def _append_spoken_piece(full: str, piece: str) -> str:
+    """Append a speakable piece to display text; keep a space between English sentences."""
+    if not full:
+        return piece
+    prev = full[-1]
+    cur = piece[0] if piece else ""
+    need_space = (prev.isascii() and (prev.isalnum() or prev in ".!?)")) and (cur.isascii() and (cur.isalnum() or cur in "\"("))
+    return full + (" " if need_space else "") + piece
 
 
 class EngineerService:
@@ -646,6 +660,13 @@ class EngineerService:
         reasoning_reserved = 0
         completion_budget: int | None = None
         try:
+            active_style = get_style(self.config.get("dialogue_style"))
+            if active_style.kind == "gp_audio_replay" and direct_text is None:
+                await self._run_gp_clip_generation(
+                    generation=generation, msg_id=msg_id, kind=kind,
+                    trigger=trigger, user_text=user_text, msg=msg, started=started,
+                )
+                return
             if direct_text is not None:
                 async def _direct_stream():
                     yield direct_text
@@ -702,7 +723,7 @@ class EngineerService:
                             rule_issues.append(issue)
                     if safe_piece:
                         safe_pieces.append(safe_piece)
-                        full += safe_piece
+                        full = _append_spoken_piece(full, safe_piece)
                 if msg is not None and safe_pieces:
                     msg["text"] = full
                 self._enqueue_speech(safe_pieces, generation)
@@ -718,7 +739,7 @@ class EngineerService:
                         rule_issues.append(issue)
                 if safe_piece:
                     safe_pieces.append(safe_piece)
-                    full += safe_piece
+                    full = _append_spoken_piece(full, safe_piece)
             self._enqueue_speech(safe_pieces, generation)
             full = full.strip()
             if msg is not None:
@@ -949,8 +970,153 @@ class EngineerService:
             result = await result
         return result if isinstance(result, dict) else {"ok": True, "message": "已提交试听"}
 
+    async def _run_gp_clip_generation(
+        self,
+        *,
+        generation: int,
+        msg_id: str,
+        kind: str,
+        trigger: dict[str, Any] | None,
+        user_text: str | None,
+        msg: dict[str, Any] | None,
+        started: float,
+    ) -> None:
+        """AI understands race context, selects 1-3 fixed GP voice clips and plays them.
+
+        Screen text is shown for reference only and is never sent to TTS, so the
+        Chinese explanation never overlaps the real GP voice.
+        """
+        snap = self.state.snapshot()
+        gear = self._gear()
+        context_str = build_race_context(snap, gear=gear, trigger=trigger)
+        history: list[dict[str, str]] = []
+        for m in self.messages:
+            if m.get("id") == msg_id:
+                continue
+            if m.get("role") in {"user", "assistant"} and m.get("text") and not m.get("pending"):
+                history.append({"role": m["role"], "content": str(m["text"])[:500]})
+        self._thinking = True
+        self.request_broadcast()
+
+        ids: list[str] = []
+        intent_zh = ""
+        source = "ai"
+        fallback_note = ""
+        if self.mock:
+            ids = gp_voice.local_select(user_text or "", trigger, snap, max_clips=2)
+            intent_zh = "演示模式 · 本地规则为你选段（未调用大模型）"
+            source = "local_mock"
+        elif self.api_ready():
+            try:
+                sel_msgs = gp_voice.build_selection_messages(context_str, user_text, trigger, history)
+                client = OpenAICompatClient(self._llm_settings())
+                raw = await client.complete(sel_msgs, max_tokens=320, temperature=0.2)
+                ids, intent_zh = gp_voice.parse_ai_clip_selection(raw, max_clips=3)
+            except Exception as exc:  # noqa: BLE001
+                ids = gp_voice.local_select(user_text or "", trigger, snap, max_clips=2)
+                source = "local_fallback"
+                fallback_note = f"{type(exc).__name__}: {str(exc)[:80]}"
+                intent_zh = "模型选段暂不可用，已自动按本地场景规则匹配 GP 原声"
+        else:
+            ids = gp_voice.local_select(user_text or "", trigger, snap, max_clips=2)
+            intent_zh = "未配置模型 API · 本地规则选段"
+            source = "local_no_api"
+
+        if generation != self._generation or self._closing:
+            return
+        briefs = [b for b in (gp_voice.public_clip_brief(cid) for cid in ids) if b is not None]
+        if not briefs:
+            if msg is not None:
+                msg["pending"] = False
+                msg["text"] = "（内置 GP 原声包为空，无法播放原声；请检查 pitwall/assets/gp_voice。）"
+            self._thinking = False
+            self.request_broadcast()
+            return
+
+        try:
+            wav_bytes, dur_s, played_ids = gp_voice.build_combined_wav([b["id"] for b in briefs], max_clips=3)
+            briefs = [b for b in (gp_voice.public_clip_brief(cid) for cid in played_ids) if b is not None]
+        except Exception as exc:  # noqa: BLE001
+            if msg is not None:
+                msg["pending"] = False
+                msg["text"] = f"（原声片段读取失败：{exc}）"
+            self._thinking = False
+            self.request_broadcast()
+            return
+
+        played = False
+        play_note = ""
+        if self.audio is not None and hasattr(self.audio, "play_clip_wav"):
+            try:
+                res = self.audio.play_clip_wav(wav_bytes, token=generation)
+                played = bool(isinstance(res, dict) and res.get("ok"))
+                if not played and isinstance(res, dict):
+                    play_note = str(res.get("message") or "")
+            except Exception as exc:  # noqa: BLE001
+                play_note = str(exc)[:80]
+        else:
+            play_note = "当前环境未连接扬声器音频引擎"
+
+        header_map = {
+            "ai": "GP 原声选段 · AI 理解选段",
+            "local_mock": "演示选段",
+            "local_no_api": "GP 原声选段",
+            "local_fallback": "GP 原声选段（本地兜底）",
+        }
+        head = header_map.get(source, "GP 原声选段")
+        lines = [f"{head} · {intent_zh or '按当前场上需求匹配 GP 原声'}"]
+        lines.append(f"已选 {len(briefs)} 段 GP 真实原声（连续播放约 {dur_s:.1f} 秒）：")
+        for i, b in enumerate(briefs, 1):
+            lines.append(f"{i}. “{b['text_en']}” — {b['zh_summary']}")
+        if not played:
+            lines.append(f"（提示：本轮未在扬声器播出——{play_note or '音频引擎不可用'}；接入音频引擎后可点下方「重播原声」。）")
+        full_text = "\n".join(lines)
+        first_ms = int((time.perf_counter() - started) * 1000)
+        total_ms = int((time.perf_counter() - started) * 1000)
+        self._thinking = False
+        self._last_api_latency_ms = total_ms
+        if source == "ai" or self.mock:
+            self._last_error = None
+        if msg is not None and generation == self._generation:
+            msg["text"] = full_text
+            msg["pending"] = False
+            meta = msg.get("meta") if isinstance(msg.get("meta"), dict) else {}
+            meta.update({
+                "latency_ms": total_ms,
+                "first_token_ms": first_ms,
+                "mock": self.mock,
+                "rules_guard": [],
+                "empty_visible": False,
+                "gp_clip_ids": [b["id"] for b in briefs],
+                "gp_clips": briefs,
+                "clip_played": played,
+                "selection_source": source,
+                "dialogue_style": "gp_audio_replay",
+            })
+            msg["meta"] = meta
+        if kind == "proactive":
+            self._upsert_suggestion(trigger, f"{intent_zh or 'GP 原声建议'}（{' / '.join(b['text_en'] for b in briefs[:2])}）", pending=False)
+        self.request_broadcast()
+
+    async def replay_gp_clips(self, clip_ids: list[str]) -> dict[str, Any]:
+        ids = [str(x) for x in (clip_ids or []) if str(x).strip()][:5]
+        if not ids:
+            return {"ok": False, "message": "没有指定要重播的原声片段"}
+        try:
+            wav_bytes, dur_s, valid_ids = gp_voice.build_combined_wav(ids, max_clips=5)
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "message": f"原声读取失败：{exc}"}
+        if self.audio is None or not hasattr(self.audio, "play_clip_wav"):
+            return {"ok": False, "message": "音频引擎未启动，无法播放原声"}
+        res = self.audio.play_clip_wav(wav_bytes, token=self._generation)
+        if isinstance(res, dict) and res.get("ok"):
+            return {"ok": True, "message": f"正在重播 {len(valid_ids)} 段 GP 原声（约 {dur_s:.1f} 秒）"}
+        return res if isinstance(res, dict) else {"ok": False, "message": "原声播放失败"}
+
     async def preview_style_tts(self, style_id: str, text: str | None = None) -> dict[str, Any]:
         st = get_style(style_id)
+        if st.kind == "gp_audio_replay":
+            return await self.replay_gp_clips(["box_understood", "push_free_now"])
         line = str(text or "").strip()[:120] or st.tts_preview_text or (st.preview_lines[0] if st.preview_lines else "")
         if not line:
             return {"ok": False, "message": "该风格暂无可试听的语音示例"}
@@ -967,6 +1133,8 @@ class EngineerService:
     async def preview_style_trial(self, style_id: str, scenario: str | None = None) -> dict[str, Any]:
         """Stateless one-off style preview: never touches live chat history or TTS."""
         st = get_style(style_id)
+        if st.kind == "gp_audio_replay":
+            return await self._trial_gp_clip_selection(st.id, scenario)
         scenario_text = " ".join(str(scenario or "").split())[:300].strip()
         if not scenario_text:
             scenario_text = "正赛第 22 圈，你在 P4，medium 胎已跑 18 圈、抓地明显下降，后车距你 1.1 秒，出站窗口还未完全确认。"
@@ -1005,6 +1173,46 @@ class EngineerService:
             "text": " ".join(safe_parts) or "（模型没有返回可用内容，请降低思考档位或重试。）",
             "guard_issues": issues,
             "message": "真实模型试跑完成（未写入实时对话记录）。" if safe_parts else "模型输出为空。",
+        }
+
+    async def _trial_gp_clip_selection(self, _style_id: str, scenario: str | None) -> dict[str, Any]:
+        sc = " ".join(str(scenario or "").split())[:300].strip() or "正赛第 22 圈，车手问现在要不要进站抢 undercut。"
+        source = "local"
+        note = "演示模式：本地规则选段（未调用模型）。"
+        ids: list[str] = []
+        if not self.mock and self.api_ready():
+            try:
+                msgs = gp_voice.build_selection_messages("（页面风格试跑虚拟场景，非当前真实遥测）", sc, None, [])
+                client = OpenAICompatClient(self._llm_settings())
+                raw = await client.complete(msgs, max_tokens=300, temperature=0.2)
+                ids, _intent = gp_voice.parse_ai_clip_selection(raw, max_clips=3)
+                source = "ai"
+                note = "真实模型已选出以下固定 GP 原声（点击试听真实原声）："
+            except Exception as exc:  # noqa: BLE001
+                ids = []
+                note = f"模型选段失败（{type(exc).__name__}），已用本地规则选段："
+        if not ids:
+            ids = gp_voice.local_select(sc, None, None, max_clips=2)
+            if source != "ai" and self.mock:
+                note = "演示模式：本地规则选段（未调用模型）。"
+        pack = gp_voice.load_pack()
+        clips_info = []
+        for cid in ids:
+            c = pack["by_id"].get(cid)
+            if c:
+                clips_info.append({
+                    "id": cid,
+                    "duration_s": c.get("duration_s"),
+                    "text_en": c.get("text_en", ""),
+                    "zh_summary": c.get("zh_summary", ""),
+                    "audio_url": f"/api/gp-voice/audio/{cid}",
+                })
+        if not clips_info:
+            return {"ok": False, "message": "固定 GP 原声包不可用"}
+        text = "；".join(f"“{c['text_en']}”" for c in clips_info)
+        return {
+            "ok": True, "simulated": source != "ai", "selection_source": source,
+            "text": text, "clips": clips_info, "message": note,
         }
 
     async def play_chime_preview(self, kind: str = "open") -> dict[str, Any]:

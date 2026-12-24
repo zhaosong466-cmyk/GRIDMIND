@@ -14,6 +14,7 @@ class DialogueStyle:
     tagline: str
     description: str
     tags: tuple[str, ...] = ()
+    kind: str = "tts_prompt"  # tts_prompt | english_original | gp_audio_replay
     prompt_overlay: str = ""
     preview_lines: tuple[str, ...] = ()
     sample_dialogues: tuple[dict[str, str], ...] = ()
@@ -32,6 +33,7 @@ class DialogueStyle:
             "tagline": self.tagline,
             "description": self.description,
             "tags": list(self.tags),
+            "kind": self.kind,
             "preview_lines": list(self.preview_lines),
             "sample_dialogues": [dict(d) for d in self.sample_dialogues],
             "tts_preview_text": self.tts_preview_text or (self.preview_lines[0] if self.preview_lines else ""),

@@ -11,6 +11,10 @@
   let loadedOnce = false;
   let busy = false;
   let toastTimer = null;
+  let voicePack = [];
+  let packLoaded = false;
+  let lastTrialResultText = '';
+  let playingSeq = [];
 
   const PRESETS = [
     { label: '正赛 · 进站窗口', scene: '正赛第 22 圈，你在 P4，medium 胎已跑 18 圈抓地下降，后车距你 1.1 秒，问现在要不要进站抢 undercut。' },
@@ -33,6 +37,56 @@
     t.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { t.hidden = true; }, 3600);
+  }
+
+  function currentStyle() {
+    return styles.find((s) => s.id === selectedId) || styles[0];
+  }
+
+  /* ── 页面内原声片段直接播放（MP3，不经 TTS 合成） ── */
+  function markPlayingCards(active) {
+    const urls = new Set(playingSeq.map((u) => u.url));
+    document.querySelectorAll('[data-audio-url]').forEach((row) => {
+      const u = row.getAttribute('data-audio-url');
+      row.classList.toggle('is-playing', Boolean(active && u && urls.has(u)));
+    });
+  }
+
+  function playUrlsSeq(urls) {
+    const au = $('packAudio');
+    playingSeq = (urls || []).map((u) => (typeof u === 'string' ? { url: u } : u));
+    if (!playingSeq.length) return;
+    if (au._gmEnded) {
+      au.removeEventListener('ended', au._gmEnded);
+      au._gmEnded = null;
+    }
+    au.onerror = null;
+    au.onended = null;
+    let idx = 0;
+    markPlayingCards(true);
+    const step = () => {
+      if (idx >= playingSeq.length) {
+        markPlayingCards(false);
+        playingSeq = [];
+        return;
+      }
+      const cur = playingSeq[idx];
+      au.src = cur.url;
+      au.play().catch(() => {
+        markPlayingCards(false);
+        showToast('浏览器无法自动播放音频，请再点一次播放按钮。', 'error');
+      });
+      idx += 1;
+    };
+    au._gmEnded = step;
+    au.addEventListener('ended', step);
+    step();
+  }
+
+  function playPackIds(ids, message) {
+    const urls = (ids || []).map((id) => `/api/gp-voice/audio/${encodeURIComponent(id)}`);
+    playUrlsSeq(urls);
+    if (message) showToast(message, 'ok');
   }
 
   async function apiGet(path) {
@@ -59,7 +113,7 @@
       const data = await r.json();
       return data || { ok: false, message: '响应为空' };
     } catch (err) {
-      if (err && err.name === 'AbortError') return { ok: false, message: '请求超时，模型或语音服务响应较慢，请稍后重试。' };
+      if (err && err.name === 'AbortError') return { ok: false, message: '请求超时，模型响应较慢，请稍后重试。' };
       return { ok: false, message: String(err && err.message || err) };
     } finally { clearTimeout(timer); }
   }
@@ -95,11 +149,50 @@
     }
   }
 
+  function renderVoicePackGrid() {
+    const grid = $('voicePackGrid');
+    grid.textContent = '';
+    $('voicePackCount').textContent = `${voicePack.length} 段`;
+    for (const c of voicePack) {
+      const row = el('div', 'ds-pack-item');
+      row.setAttribute('data-audio-url', `/api/gp-voice/audio/${encodeURIComponent(c.id)}`);
+      const info = el('div');
+      info.appendChild(el('b', '', c.zh_summary || c.text_en));
+      info.appendChild(el('span', 'en', c.text_en || ''));
+      info.appendChild(el('span', 'dur', `${c.duration_s || '?'} 秒 · ${c.id}`));
+      const btn = el('button', 'ds-pack-play', '▶ 播放');
+      btn.type = 'button';
+      btn.addEventListener('click', () => {
+        playUrlsSeq([{ url: `/api/gp-voice/audio/${encodeURIComponent(c.id)}` }]);
+      });
+      row.append(info, btn);
+      grid.appendChild(row);
+    }
+  }
+
+  function speakerSvg() {
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.9');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    for (const d of ['M11 5 6 9H2v6h4l5 4V5Z', 'M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14']) {
+      const p = document.createElementNS(svgNS, 'path');
+      p.setAttribute('d', d);
+      svg.appendChild(p);
+    }
+    return svg;
+  }
+
   function renderDetail() {
-    const st = styles.find((s) => s.id === selectedId) || styles[0];
+    const st = currentStyle();
     if (!st) return;
     selectedId = st.id;
     const isCurrent = st.id === activeId;
+    const isPack = st.kind === 'gp_audio_replay';
 
     $('dEnglish').textContent = st.english || st.id;
     $('dName').textContent = st.name;
@@ -115,11 +208,12 @@
     applyBtn.className = 'ds-btn ds-btn--orange' + (isCurrent ? ' is-current' : '');
     applyBtn.disabled = isCurrent || busy;
 
+    $('ttsBtn').textContent = isPack ? '试听 GP 原声（Box + Push）' : '试听代表语音';
+
     const tags = $('dTags');
     tags.textContent = '';
     for (const tag of st.tags || []) tags.appendChild(el('span', 'ds-tag', tag));
 
-    // Provenance & stats
     const prov = st.provenance || {};
     $('dProvenanceNote').textContent = prov.note || '该风格由内置工程师提示词驱动，不叠加额外风格层。';
     $('dTermsNote').textContent = prov.terms_note || '朗读由本地双语 Piper 语音引擎完成：中文正文与英文术语分别使用对应声线合成。';
@@ -134,29 +228,12 @@
       statsDl.appendChild(row);
     }
 
-    // Samples
     const samples = $('dSamples');
     samples.textContent = '';
     const dialogues = (st.sample_dialogues || []).slice();
     if (!dialogues.length && (st.preview_lines || []).length) {
       dialogues.push({ context: '代表语句试听', driver: '（单句示例）', engineer: st.preview_lines[0] });
     }
-    const speakerSvg = () => {
-      const svgNS = 'http://www.w3.org/2000/svg';
-      const svg = document.createElementNS(svgNS, 'svg');
-      svg.setAttribute('viewBox', '0 0 24 24');
-      svg.setAttribute('fill', 'none');
-      svg.setAttribute('stroke', 'currentColor');
-      svg.setAttribute('stroke-width', '1.9');
-      svg.setAttribute('stroke-linecap', 'round');
-      svg.setAttribute('stroke-linejoin', 'round');
-      for (const d of ['M11 5 6 9H2v6h4l5 4V5Z', 'M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14']) {
-        const p = document.createElementNS(svgNS, 'path');
-        p.setAttribute('d', d);
-        svg.appendChild(p);
-      }
-      return svg;
-    };
     for (const item of dialogues) {
       const box = el('div', 'ds-sample');
       box.appendChild(el('div', 'ds-sample-ctx', item.context || '典型场景'));
@@ -166,27 +243,64 @@
       box.appendChild(dBubble);
 
       const eBubble = el('div', 'ds-bubble-eng');
-      eBubble.appendChild(el('div', 'ds-bubble-role', 'ENGINEER · 此风格工程师'));
+      eBubble.appendChild(el('div', 'ds-bubble-role', isPack ? 'GP CLIPS · AI 选段映射结果' : 'ENGINEER · 此风格工程师'));
       const lineRow = el('div', 'ds-eng-line');
       lineRow.appendChild(el('div', '', item.engineer || ''));
       const sBtn = el('button', 'ds-speak-btn');
       sBtn.type = 'button';
-      sBtn.title = '用本地语音试听这句（自动中英混读）';
+      sBtn.title = item.clip_id ? '试听这条映射到的真实 GP 原声' : '用本地语音试听这句（自动中英混读）';
       sBtn.appendChild(speakerSvg());
-      sBtn.addEventListener('click', () => playTts(st.id, String(item.engineer || '').slice(0, 118)));
+      sBtn.addEventListener('click', () => {
+        if (item.clip_id) playPackIds([item.clip_id]);
+        else playTts(st.id, String(item.engineer || '').slice(0, 118));
+      });
       lineRow.appendChild(sBtn);
       eBubble.appendChild(lineRow);
-      if (item.source_en) {
-        eBubble.appendChild(el('div', 'ds-source-en', item.source_en));
-      }
+      if (item.source_en) eBubble.appendChild(el('div', 'ds-source-en', item.source_en));
       box.appendChild(eBubble);
       samples.appendChild(box);
+    }
+
+    $('voicePackCard').hidden = !isPack;
+    if (isPack) {
+      renderVoicePackGrid();
+      if (!packLoaded) loadVoicePack();
+    }
+    if (!busy) {
+      $('trialRunBtn').textContent = isPack ? '让 AI 归纳并选段' : '调用模型试跑';
+      if (isPack) {
+        $('trialRunBtn').textContent = (apiReady ? '' : '(本地规则) ') + '归纳并匹配原声';
+      }
     }
     renderTrialMode();
   }
 
+  async function loadVoicePack() {
+    try {
+      const d = await apiGet('/api/gp-voice');
+      voicePack = Array.isArray(d.clips) ? d.clips : [];
+      packLoaded = true;
+      const st = currentStyle();
+      if (st && st.kind === 'gp_audio_replay' && !$('voicePackCard').hidden) renderVoicePackGrid();
+    } catch (_err) { /* toast on user click */ }
+  }
+
   function renderTrialMode() {
+    const st = currentStyle();
+    const isPack = st && st.kind === 'gp_audio_replay';
     const pill = $('trialModePill');
+    if (isPack) {
+      if (apiReady) {
+        pill.textContent = '真实模型选段 · 只选固定原声';
+        pill.dataset.tone = 'live';
+        $('trialHint').textContent = '给一句模拟场上需求，AI 会理解需求后归纳并选出 1–3 段固定 GP 原声。页面不自动在你的扬声器里播（可点下方按钮试听选中的原声）；切到正式对话后将在游戏音频引擎播放原声。';
+      } else {
+        pill.textContent = serverMock ? '演示模式 · 本地规则选段' : '未配置模型 API · 本地规则选段';
+        pill.dataset.tone = 'mock';
+        $('trialHint').textContent = '未连接真实模型时也能用本地场景规则选段并试听原声。配好 API 后这里就会由 AI 理解场上需求来挑 1–3 段固定原声。';
+      }
+      return;
+    }
     if (apiReady) {
       pill.textContent = '真实模型 · 消耗少量额度';
       pill.dataset.tone = 'live';
@@ -247,7 +361,7 @@
 
   async function applySelected() {
     if (busy) return;
-    const st = styles.find((s) => s.id === selectedId);
+    const st = currentStyle();
     if (!st || st.id === activeId) return;
     busy = true;
     const btn = $('applyBtn');
@@ -260,7 +374,7 @@
       renderRail();
       renderDetail();
       showToast(res.message || '对话风格已切换', 'ok');
-      $('actionStatus').textContent = '已保存，立即对下一轮对话与语音播报生效';
+      $('actionStatus').textContent = '已保存，立即对下一轮回复与播报生效';
     } else {
       renderDetail();
       showToast(res.message || '切换失败', 'error');
@@ -270,36 +384,74 @@
   async function playTts(styleId, text) {
     const res = await apiPost('/api/styles/tts', { style_id: styleId, text: text || '' }, 15000);
     if (res.ok) {
-      showToast(res.message || '已开始本地语音试听', 'ok');
-      $('actionStatus').textContent = text ? ('试听：' + text) : (res.message || '');
+      showToast(res.message || '已开始语音试听', 'ok');
+      if (!text) $('actionStatus').textContent = res.message || '';
     } else {
       showToast(res.message || '语音试听失败', 'error');
     }
   }
 
+  function renderTrialClips(clips) {
+    const box = $('trialClips');
+    box.textContent = '';
+    if (!Array.isArray(clips) || !clips.length) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    const seqUrls = clips.map((c) => c.audio_url || `/api/gp-voice/audio/${encodeURIComponent(c.id)}`);
+    const allBtn = el('button', 'ds-btn ds-btn--orange ds-btn--sm', `▶ 连播选中的 ${clips.length} 段原声`);
+    allBtn.type = 'button';
+    allBtn.style.marginBottom = '8px';
+    allBtn.addEventListener('click', () => playUrlsSeq(seqUrls));
+    box.appendChild(allBtn);
+
+    for (let i = 0; i < clips.length; i++) {
+      const c = clips[i];
+      const row = el('div', 'ds-trial-clip-row');
+      row.setAttribute('data-audio-url', seqUrls[i]);
+      const left = el('div');
+      left.appendChild(el('b', '', `${i + 1}. “${c.text_en || ''}”`));
+      left.appendChild(el('span', '', `${c.zh_summary || ''}（${c.duration_s || '?'}s）`));
+      const pBtn = el('button', 'ds-pack-play', '▶ 试听');
+      pBtn.type = 'button';
+      pBtn.addEventListener('click', () => playUrlsSeq([seqUrls[i]]));
+      row.append(left, pBtn);
+      box.appendChild(row);
+    }
+  }
+
   async function runTrial() {
     if (busy) return;
-    const st = styles.find((s) => s.id === selectedId);
+    const st = currentStyle();
     if (!st) return;
     busy = true;
     const btn = $('trialRunBtn');
     btn.disabled = true;
-    btn.textContent = '模型思考中…';
-    $('trialStatus').textContent = '正在请求模型接口（最长约 40 秒）…';
+    btn.textContent = st.kind === 'gp_audio_replay' ? '正在理解并选段…' : '模型思考中…';
+    $('trialStatus').textContent = '正在请求（最长约 40 秒）…';
     const res = await apiPost('/api/styles/trial', { style_id: st.id, scenario: $('trialScenario').value }, 42000);
     busy = false;
     btn.disabled = false;
-    btn.textContent = '调用模型试跑';
+    btn.textContent = st.kind === 'gp_audio_replay' ? '归纳并匹配原声' : '调用模型试跑';
     $('trialStatus').textContent = '';
+    $('trialResultMessage').textContent = '';
     if (res.ok) {
-      $('trialResult').textContent = res.text || '';
+      lastTrialResultText = res.text || '';
+      $('trialResult').textContent = lastTrialResultText;
       const b = $('trialBadge');
-      b.textContent = res.simulated ? '演示示例（未调模型）' : '真实模型试跑';
+      b.textContent = res.clips ? (res.simulated ? '本地规则选段结果' : 'AI 选段结果（原声 ID 已匹配）') : (res.simulated ? '演示示例（未调模型）' : '真实模型试跑');
       b.dataset.tone = res.simulated ? 'mock' : 'live';
+      $('trialResultMessage').textContent = res.message || '';
+      renderTrialClips(res.clips || []);
+      $('trialSpeakActions').hidden = Boolean(res.clips && res.clips.length);
       $('trialResultBox').hidden = false;
     } else {
+      renderTrialClips([]);
+      $('trialSpeakActions').hidden = false;
       showToast(res.message || '试跑失败', 'error');
-      $('trialResult').textContent = res.message || '试跑失败';
+      lastTrialResultText = res.message || '试跑失败';
+      $('trialResult').textContent = lastTrialResultText;
       $('trialBadge').textContent = '试跑未成功';
       $('trialBadge').dataset.tone = 'mock';
       $('trialResultBox').hidden = false;
@@ -310,14 +462,18 @@
     $('applyBtn').addEventListener('click', applySelected);
     $('refreshBtn').addEventListener('click', loadAll);
     $('retryBtn').addEventListener('click', loadAll);
-    $('ttsBtn').addEventListener('click', () => playTts(selectedId, ''));
+    $('ttsBtn').addEventListener('click', () => {
+      const st = currentStyle();
+      if (st && st.kind === 'gp_audio_replay') playPackIds(['box_understood', 'push_free_now']);
+      else playTts(selectedId, '');
+    });
     $('trialRunBtn').addEventListener('click', runTrial);
     $('trialSpeakBtn').addEventListener('click', () => {
-      const text = ($('trialResult').textContent || '').slice(0, 118);
-      if (text) playTts(selectedId, text);
+      const st = currentStyle();
+      const text = (lastTrialResultText || '').slice(0, 118);
+      if (text && st) playTts(st.id, text);
     });
     renderTrialPresets();
-    // Periodically reflect external style switches made from another window.
     setInterval(async () => {
       try {
         const s = await apiGet('/api/state');

@@ -1,0 +1,613 @@
+{
+  "name": "GRIDMIND GP Fixed Voice Pack (2025 Public Team Radio excerpts)",
+  "description": "Short, locally-cut universal GP radio segments for AI-guided fixed voice playback. Copyrights belong to original rights holders; included as short non-official fan-research excerpts only.",
+  "clip_count": 30,
+  "total_bytes": 584570,
+  "clips": [
+    {
+      "id": "ack_copy_max",
+      "file": "ack_copy_max.mp3",
+      "duration_s": 1.22,
+      "text_en": "Copy, Max.",
+      "zh_summary": "收到（Copy，Max）",
+      "tags": [
+        "ack"
+      ],
+      "keywords": [
+        "收到",
+        "确认",
+        "明白",
+        "听到了"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "ack_copy_understood",
+      "file": "ack_copy_understood.mp3",
+      "duration_s": 1.19,
+      "text_en": "Yeah, copy that. Understood.",
+      "zh_summary": "收到，明白（Copy that, understood）",
+      "tags": [
+        "ack"
+      ],
+      "keywords": [
+        "收到",
+        "确认",
+        "明白"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "ack_understood_short",
+      "file": "ack_understood_short.mp3",
+      "duration_s": 1.22,
+      "text_en": "Okay, understood.",
+      "zh_summary": "极短确认：OK，明白",
+      "tags": [
+        "ack"
+      ],
+      "keywords": [
+        "收到",
+        "明白",
+        "简单确认"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "ack_roger",
+      "file": "ack_roger.mp3",
+      "duration_s": 1.1,
+      "text_en": "Roger. Understood.",
+      "zh_summary": "收到，明白（Roger, understood）",
+      "tags": [
+        "ack"
+      ],
+      "keywords": [
+        "收到",
+        "明白",
+        "确认"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "box_understood",
+      "file": "box_understood.mp3",
+      "duration_s": 0.94,
+      "text_en": "Understood. Box.",
+      "zh_summary": "进站指令：明白，Box（进站）",
+      "tags": [
+        "pit_box"
+      ],
+      "keywords": [
+        "进站",
+        "box",
+        "换胎",
+        "pit",
+        "进来"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "box_nice_job",
+      "file": "box_nice_job.mp3",
+      "duration_s": 2.6,
+      "text_en": "Nice job, Box. Let's get through these ASAP.",
+      "zh_summary": "进站快作业：Nice job，Box，抓紧完成",
+      "tags": [
+        "pit_box"
+      ],
+      "keywords": [
+        "进站",
+        "换胎",
+        "box",
+        "维修区",
+        "快作业"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "box_red_flag",
+      "file": "box_red_flag.mp3",
+      "duration_s": 1.13,
+      "text_en": "Red flag box.",
+      "zh_summary": "红旗进站指令：Red flag，box",
+      "tags": [
+        "pit_box",
+        "red_flag"
+      ],
+      "keywords": [
+        "红旗",
+        "red flag",
+        "进站",
+        "box"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "push_free_now",
+      "file": "push_free_now.mp3",
+      "duration_s": 1.77,
+      "text_en": "OK, so free to push now.",
+      "zh_summary": "放开推进：现在可以放开了 push",
+      "tags": [
+        "push"
+      ],
+      "keywords": [
+        "push",
+        "全力推",
+        "推进",
+        "放开",
+        "加速"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "push_lets_go",
+      "file": "push_lets_go.mp3",
+      "duration_s": 2.15,
+      "text_en": "OK, push on max. Let's go.",
+      "zh_summary": "推进口令：继续 push，Let's go",
+      "tags": [
+        "push"
+      ],
+      "keywords": [
+        "push",
+        "推进",
+        "走起来",
+        "往前赶"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "push_happy_here",
+      "file": "push_happy_here.mp3",
+      "duration_s": 6.41,
+      "text_en": "Max, just to confirm if the message wasn't clear already, we are happy for you to push from here.",
+      "zh_summary": "明确确认：从这里开始放心 push",
+      "tags": [
+        "push"
+      ],
+      "keywords": [
+        "可以推",
+        "放开",
+        "push",
+        "从这里推"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "hold_inside",
+      "file": "hold_inside.mp3",
+      "duration_s": 1.67,
+      "text_en": "Stay on the inside, Max. Make it work for it.",
+      "zh_summary": "防守指令：守住内线，把它拿下",
+      "tags": [
+        "defend"
+      ],
+      "keywords": [
+        "防守",
+        "内线",
+        "守位置",
+        "守住",
+        "后车"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "hold_position",
+      "file": "hold_position.mp3",
+      "duration_s": 2.6,
+      "text_en": "Hold position, Max. That's how it's working.",
+      "zh_summary": "稳住位置：Hold position，保持现状就好",
+      "tags": [
+        "hold_position"
+      ],
+      "keywords": [
+        "稳住",
+        "保持位置",
+        "别超",
+        "位置",
+        "防守"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "tyre_plan_mgmt",
+      "file": "tyre_plan_mgmt.mp3",
+      "duration_s": 2.47,
+      "text_en": "Keep on top management. You know our plan for the day.",
+      "zh_summary": "轮胎/节奏管理：按计划管着点",
+      "tags": [
+        "tyre"
+      ],
+      "keywords": [
+        "轮胎管理",
+        "保胎",
+        "计划",
+        "管着",
+        "磨损"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "tyre_longer_keep_top",
+      "file": "tyre_longer_keep_top.mp3",
+      "duration_s": 3.78,
+      "text_en": "This is good for now, Max. We may wish to be going longer, so just keep on top.",
+      "zh_summary": "拉长 stint 倾向：现在不错，可能多跑一段，先管着",
+      "tags": [
+        "tyre",
+        "stint"
+      ],
+      "keywords": [
+        "跑长",
+        "stint",
+        "延长",
+        "窗口",
+        "多跑",
+        "轮胎"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "energy_gap_mgmt",
+      "file": "energy_gap_mgmt.mp3",
+      "duration_s": 1.54,
+      "text_en": "Great job with the gaps and the battery.",
+      "zh_summary": "电量与差距管理被表扬：gaps 和电量管得很好",
+      "tags": [
+        "energy",
+        "电量管理"
+      ],
+      "keywords": [
+        "电量",
+        "电池",
+        "ers",
+        "回收",
+        "放电",
+        "差距管理"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "pace_better_late",
+      "file": "pace_better_late.mp3",
+      "duration_s": 2.38,
+      "text_en": "Good pace now, Max. Better late than never.",
+      "zh_summary": "肯定带一点冷幽默：现在 pace 不错，晚到总比不到好",
+      "tags": [
+        "pace"
+      ],
+      "keywords": [
+        "pace",
+        "节奏",
+        "不错",
+        "幽默",
+        "追赶"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "stint_finish_it",
+      "file": "stint_finish_it.mp3",
+      "duration_s": 3.24,
+      "text_en": "It's a stint, Max. Just finish it off.",
+      "zh_summary": "跑完这段 stint：把这一段收好尾",
+      "tags": [
+        "stint"
+      ],
+      "keywords": [
+        "stint",
+        "跑完",
+        "坚持",
+        "这段",
+        "收尾"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "vsc_ending_dash",
+      "file": "vsc_ending_dash.mp3",
+      "duration_s": 3.66,
+      "text_en": "VSC, VSC ending. VSC ending. Just watch your dash.",
+      "zh_summary": "VSC 即将结束：看仪表，准备恢复比赛",
+      "tags": [
+        "vsc"
+      ],
+      "keywords": [
+        "vsc",
+        "虚拟安全车",
+        "结束",
+        "恢复",
+        "绿旗",
+        "仪表"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "sc_window_go",
+      "file": "sc_window_go.mp3",
+      "duration_s": 3.44,
+      "text_en": "However, we now have a safety car window over them. So, let's go.",
+      "zh_summary": "安全车窗口机会：对他们有安全车窗口，机会来了",
+      "tags": [
+        "safety_car"
+      ],
+      "keywords": [
+        "安全车",
+        "sc",
+        "窗口",
+        "机会",
+        "进站机会"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "weather_changing",
+      "file": "weather_changing.mp3",
+      "duration_s": 2.88,
+      "text_en": "Yeah, we think maybe conditions are changing a little bit here.",
+      "zh_summary": "赛道条件变化提醒：场上条件正在起变化",
+      "tags": [
+        "weather"
+      ],
+      "keywords": [
+        "天气",
+        "条件",
+        "变化",
+        "风",
+        "赛道"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "gamesmanship_ignore",
+      "file": "gamesmanship_ignore.mp3",
+      "duration_s": 1.82,
+      "text_en": "Just don't fall for the gamesmanship.",
+      "zh_summary": "情绪稳住：别上他的心理战的当",
+      "tags": [
+        "calm"
+      ],
+      "keywords": [
+        "挑衅",
+        "心理战",
+        "别理他",
+        "别上当",
+        "骂对手"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "tough_work_ahead",
+      "file": "tough_work_ahead.mp3",
+      "duration_s": 1.12,
+      "text_en": "We have some work to do.",
+      "zh_summary": "直面困难：还有活要干，得加把劲",
+      "tags": [
+        "calm"
+      ],
+      "keywords": [
+        "难",
+        "困难",
+        "落后",
+        "难开",
+        "怎么办"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "praise_mega_lap",
+      "file": "praise_mega_lap.mp3",
+      "duration_s": 2.12,
+      "text_en": "Mega, mega lap.",
+      "zh_summary": "夸赞好圈：Mega, mega lap",
+      "tags": [
+        "praise"
+      ],
+      "keywords": [
+        "好圈",
+        "漂亮",
+        "排位",
+        "飞驰圈",
+        "快圈"
+      ],
+      "scenes": [
+        "qualifying"
+      ]
+    },
+    {
+      "id": "praise_pole",
+      "file": "praise_pole.mp3",
+      "duration_s": 0.64,
+      "text_en": "pole position.",
+      "zh_summary": "杆位/头名达成：Pole position",
+      "tags": [
+        "praise"
+      ],
+      "keywords": [
+        "杆位",
+        "pole",
+        "第一",
+        "p1"
+      ],
+      "scenes": [
+        "qualifying"
+      ]
+    },
+    {
+      "id": "praise_pure_class",
+      "file": "praise_pure_class.mp3",
+      "duration_s": 3.07,
+      "text_en": "Pure class, mate, pure class.",
+      "zh_summary": "高度赞赏：Pure class（大师级发挥）",
+      "tags": [
+        "praise"
+      ],
+      "keywords": [
+        "漂亮",
+        "完美",
+        "大师级",
+        "高光"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "praise_what_a_lap",
+      "file": "praise_what_a_lap.mp3",
+      "duration_s": 1.8,
+      "text_en": "What a lap. What a lap.",
+      "zh_summary": "惊叹单圈表现：What a lap！这圈真棒",
+      "tags": [
+        "praise"
+      ],
+      "keywords": [
+        "好圈",
+        "漂亮",
+        "单圈"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "praise_brilliant_drive",
+      "file": "praise_brilliant_drive.mp3",
+      "duration_s": 2.68,
+      "text_en": "Brilliant. Brilliant drive, brilliant weekend. Well done, mate.",
+      "zh_summary": "赛后盛赞：Brilliant drive，brilliant weekend，干得漂亮 mate",
+      "tags": [
+        "praise"
+      ],
+      "keywords": [
+        "赢",
+        "胜利",
+        "冠军",
+        "夺冠",
+        "完美周末"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "praise_untouchable",
+      "file": "praise_untouchable.mp3",
+      "duration_s": 4.08,
+      "text_en": "Well done, Max. Well done. You were untouchable. Untouchable.",
+      "zh_summary": "统治级赞赏：你简直无人能碰（untouchable）",
+      "tags": [
+        "praise"
+      ],
+      "keywords": [
+        "无敌",
+        "统治",
+        "赢了",
+        "碰不到"
+      ],
+      "scenes": [
+        "qualifying",
+        "race"
+      ]
+    },
+    {
+      "id": "comfort_head_high",
+      "file": "comfort_head_high.mp3",
+      "duration_s": 3.88,
+      "text_en": "You have given everything. You can be proud of that, mate. Hold your head up high.",
+      "zh_summary": "失利时的硬气安慰：该为自己骄傲，把头抬起来",
+      "tags": [
+        "comfort"
+      ],
+      "keywords": [
+        "骄傲",
+        "遗憾",
+        "没赢",
+        "尽力了",
+        "安慰"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "fight_to_end",
+      "file": "fight_to_end.mp3",
+      "duration_s": 2.38,
+      "text_en": "we will fight to the end, mate.",
+      "zh_summary": "战斗到底：我们会拼到最后，mate",
+      "tags": [
+        "motivate"
+      ],
+      "keywords": [
+        "不放弃",
+        "拼到底",
+        "最后",
+        "战斗"
+      ],
+      "scenes": [
+        "race"
+      ]
+    }
+  ]
+}

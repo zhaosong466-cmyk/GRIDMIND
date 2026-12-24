@@ -613,10 +613,32 @@ class AudioEngine:
             elif kind in {"chime", "chime_preview"}:
                 if keep_cues:
                     kept.append(item)
-            # tts and tts_preview are discarded.
+            # tts, tts_preview and clip_pcm are discarded.
         for item in kept:
             with contextlib.suppress(queue.Full):
                 self._play_q.put_nowait(item)
+
+    def play_clip_wav(self, wav_bytes: bytes, token: int | None = None) -> dict[str, Any]:
+        """Play pre-rendered WAV bytes (e.g. GP original radio clips) through the output queue.
+
+        Does not depend on TTS model availability. Immediately cancels queued TTS so
+        original voice is heard right away, and is interruptible by PTT / cancel_speech.
+        """
+        if self._closing or not wav_bytes:
+            return {"ok": False, "message": "音频引擎未就绪"}
+        if sd is None:
+            return {"ok": False, "message": "未安装 sounddevice，无法播放原声"}
+        if self._ptt_active:
+            return {"ok": False, "message": "正在按键收音，松开后才能播放原声"}
+        try:
+            self._cancel_seq += 1
+            self._tts_active = False
+            self._drain_queue(keep_cues=True)
+            seq_token = int(self._speech_token if token is None else token)
+            self._play_q.put_nowait(("clip_pcm", bytes(wav_bytes), seq_token))
+            return {"ok": True, "message": "已开始播放 GP 原声片段"}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "message": f"原声播放失败：{exc}"}
 
     def set_speech_token(self, token: int) -> None:
         self._speech_token = int(token)
@@ -806,6 +828,23 @@ class AudioEngine:
                     pcm, sr = _wav_to_float_mono(wav_bytes)
                     self._tts_active = True
                     self._current_kind = "tts_preview"
+                    try:
+                        self._play_pcm(
+                            pcm, sr,
+                            lambda: seq == self._cancel_seq and not self._ptt_active and not self._closing,
+                            gain=max(0.0, min(1.0, float(self.config.get("tts_volume") or 0.9))),
+                        )
+                    finally:
+                        self._tts_active = False
+                    self._current_kind = None
+                elif kind == "clip_pcm":
+                    # Pre-rendered radio clip audio: works even without TTS model available.
+                    seq = self._cancel_seq
+                    pcm, sr = _wav_to_float_mono(bytes(payload))
+                    if seq != self._cancel_seq or self._closing or self._ptt_active:
+                        continue
+                    self._tts_active = True
+                    self._current_kind = "clip_pcm"
                     try:
                         self._play_pcm(
                             pcm, sr,
