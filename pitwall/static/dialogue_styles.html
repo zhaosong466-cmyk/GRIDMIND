@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0B0E0F">
+  <title>对话风格 · GRIDMIND</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='7' fill='%23FF5A1F'/%3E%3Cpath d='M26 12.5A10 10 0 1 0 28.5 20v-2.2h-8.4' fill='none' stroke='%23101314' stroke-width='3.6'/%3E%3Ccircle cx='29' cy='8' r='2.3' fill='%23BDF03A'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="dialogue_styles.css">
+  <script src="dialogue_styles.js" defer></script>
+</head>
+<body>
+<!--
+  GRIDMIND · DIALOGUE STYLES (pitwall/static/dialogue_styles.html)
+  独立一级页面 /styles：选择工程师无线电的说话风格。
+  视觉延续赛控台「PIT WALL TIMING SHEET」：石墨黑台面 + 暖白通话示例纸 + 信号橙 + 荧光绿。
+  结构：顶栏（返回 / 当前生效风格）→ 左风格库列表（后端注册表动态渲染，后续新风格自动出现）→ 右风格详情。
+  所有动态文本均由 dialogue_styles.js 通过 textContent 写入，不使用 innerHTML。
+-->
+<div class="ds-app" id="dsApp">
+  <header class="ds-top">
+    <a class="ds-back" href="/" title="返回实时赛控台">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H6M11.5 6 6 12l5.5 6"/></svg>
+      <span>返回赛控台</span>
+    </a>
+    <div class="ds-brand">
+      <span class="ds-brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 36 36"><rect x="1" y="1" width="34" height="34" rx="7" fill="#FF5A1F"/><path d="M25.8 12.3A10 10 0 1 0 28.4 20.2v-2.4h-8.6" fill="none" stroke="#111516" stroke-width="3.7" stroke-linecap="square"/><rect x="21" y="16.1" width="10.5" height="2.9" fill="#111516"/><circle cx="29.6" cy="7.6" r="2.2" fill="#BDF03A"/></svg>
+      </span>
+      <div>
+        <span class="eyebrow">GRIDMIND · DIALOGUE STYLES</span>
+        <h1>对话风格 <span>/ 无线电口吻</span></h1>
+      </div>
+    </div>
+    <div class="ds-top-right">
+      <span class="ds-active-chip" id="activeChip" data-loading="true">
+        <i class="ldot" aria-hidden="true"></i>
+        <span class="k">当前使用</span>
+        <b id="activeName">读取中…</b>
+      </span>
+      <a class="ds-nav-link" href="/career" title="打开车手生涯档案">生涯档案</a>
+      <button class="ds-btn ds-btn--ghost" id="refreshBtn" type="button" title="重新读取风格列表与当前生效风格">刷新</button>
+    </div>
+  </header>
+
+  <div class="ds-body">
+    <aside class="ds-rail" aria-label="对话风格库">
+      <div class="ds-rail-head">
+        <span class="eyebrow">STYLE LIBRARY</span>
+        <h2>风格库 <span class="ds-count" id="styleCount">0</span></h2>
+      </div>
+      <div class="ds-style-list" id="styleList" role="listbox" aria-label="可选对话风格"></div>
+      <div class="ds-coming-card">
+        <span class="ds-coming-dot" aria-hidden="true"></span>
+        <div>
+          <b>更多风格后续加入</b>
+          <p>风格库由后端注册表动态驱动。以后新增的风格会自动出现在左侧列表，无需重做本页面。</p>
+        </div>
+      </div>
+      <div class="ds-safety-card">
+        <span class="eyebrow">SAFETY &amp; BOUNDARIES</span>
+        <b>风格只管“怎么说”，不改“说什么”</b>
+        <p>切换风格不会覆盖 2025 规则基线、遥测事实边界、直接提问必答和输出合规护栏；你在设置里改过的自定义提示词也会保留并一起生效。</p>
+      </div>
+    </aside>
+
+    <main class="ds-main" id="dsMain" tabindex="-1" aria-label="风格详情">
+      <div class="ds-state-box" id="dsLoading">
+        <span class="ds-spinner" aria-hidden="true"></span>
+        <span>正在读取对话风格库…</span>
+      </div>
+      <div class="ds-state-box ds-state-box--err" id="dsError" hidden>
+        <b>风格库暂时读取失败</b>
+        <span id="dsErrorText">请确认 GRIDMIND 本地服务正在运行。</span>
+        <button class="ds-btn ds-btn--orange" id="retryBtn" type="button">重新加载</button>
+      </div>
+
+      <div class="ds-detail" id="dsDetail" hidden>
+        <section class="ds-hero">
+          <div class="ds-hero-top">
+            <div class="ds-hero-copy">
+              <span class="eyebrow" id="dEnglish">STYLE</span>
+              <h2 id="dName">—</h2>
+              <p class="ds-tagline" id="dTagline"></p>
+            </div>
+            <span class="ds-badge" id="dBadge">未启用</span>
+          </div>
+          <div class="ds-tags" id="dTags"></div>
+          <p class="ds-desc" id="dDescription"></p>
+          <div class="ds-hero-actions">
+            <button class="ds-btn ds-btn--orange" id="applyBtn" type="button">使用这个风格</button>
+            <button class="ds-btn ds-btn--paper" id="ttsBtn" type="button" title="用本地语音合成试听该风格的一条代表语句（免费、不调云端）">试听代表语音</button>
+            <span class="ds-action-status" id="actionStatus" role="status" aria-live="polite"></span>
+          </div>
+        </section>
+
+        <div class="ds-grid">
+          <section class="ds-card ds-card--wide">
+            <header class="ds-card-head">
+              <div>
+                <span class="eyebrow">VOICE PROFILE</span>
+                <h3>风格特征与蒸馏依据</h3>
+              </div>
+            </header>
+            <div class="ds-body-pad">
+              <p class="ds-provenance-note" id="dProvenanceNote"></p>
+              <dl class="ds-stats" id="dStats"></dl>
+              <p class="ds-terms-note" id="dTermsNote"></p>
+            </div>
+          </section>
+
+          <section class="ds-card ds-card--paper">
+            <header class="ds-card-head">
+              <div>
+                <span class="eyebrow eyebrow--ink">SAMPLE RADIO</span>
+                <h3>风格对话示例 <span class="ds-head-sub">（点喇叭听这一句）</span></h3>
+              </div>
+            </header>
+            <div class="ds-samples" id="dSamples"></div>
+          </section>
+
+          <section class="ds-card">
+            <header class="ds-card-head">
+              <div>
+                <span class="eyebrow">LIVE TRIAL</span>
+                <h3>实时试一句</h3>
+              </div>
+              <span class="ds-pill" id="trialModePill">检测中</span>
+            </header>
+            <div class="ds-body-pad ds-trial">
+              <p class="ds-muted" id="trialHint">给一句模拟场景，让模型只用当前选中的风格口吻回答一句。试跑独立进行，不会写进赛控台的对话记录。</p>
+              <div class="ds-presets" id="trialPresets"></div>
+              <label class="ds-label" for="trialScenario">模拟场景描述</label>
+              <textarea class="ds-textarea" id="trialScenario" rows="3" maxlength="300"></textarea>
+              <div class="ds-trial-actions">
+                <button class="ds-btn ds-btn--orange" id="trialRunBtn" type="button">调用模型试跑</button>
+                <span class="ds-muted" id="trialStatus"></span>
+              </div>
+              <div class="ds-trial-result" id="trialResultBox" hidden>
+                <span class="ds-pill" id="trialBadge">结果</span>
+                <p id="trialResult"></p>
+                <div class="ds-trial-result-actions">
+                  <button class="ds-btn ds-btn--ghost ds-btn--sm" id="trialSpeakBtn" type="button">朗读这段结果</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+  <div class="ds-toast" id="dsToast" role="status" aria-live="polite" hidden></div>
+</div>
+</body>
+</html>

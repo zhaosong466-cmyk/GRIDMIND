@@ -207,11 +207,17 @@ class BilingualLocalTTS:
             clips: list[tuple[np.ndarray, int]] = []
             en_ok = bool(en is not None and en.available()[0])
             for lang, seg in runs:
+                # Skip pure-punctuation runs (e.g. trailing '。' after an English term like
+                # "push。"). Piper produces 0 audio samples for punctuation-only input and
+                # SAPI also returns empty audio, which previously failed the whole sentence.
+                if not re.search(r"[A-Za-z0-9\u3400-\u4dbf\u4e00-\u9fff]", seg):
+                    continue
                 if lang == "en" and en_ok:
                     eng = _expand_acronyms(seg)
                     wav_i = self._bytes(en.synthesize(eng, pitch=pitch, rate=actual_rate, clean=False))
                 else:
-                    wav_i = self._bytes(self.zh.synthesize(seg, pitch=pitch, rate=actual_rate))
+                    # `cleaned` was already normalized above; avoid running clean_text twice.
+                    wav_i = self._bytes(self.zh.synthesize(seg, pitch=pitch, rate=actual_rate, clean=False))
                 try:
                     arr, sr = _decode_wav(wav_i)
                     if arr.size:

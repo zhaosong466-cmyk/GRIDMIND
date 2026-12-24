@@ -507,10 +507,18 @@ class GridMindServer:
         app.router.add_get("/app.js", self._static_root_file)
         app.router.add_get("/career", self._career_page)
         app.router.add_get("/career.html", self._career_page)
+        app.router.add_get("/styles", self._styles_page)
+        app.router.add_get("/styles.html", self._styles_page)
+        app.router.add_get("/api/styles", self._api_styles_list)
+        app.router.add_post("/api/styles/select", self._api_styles_select)
+        app.router.add_post("/api/styles/tts", self._api_styles_tts)
+        app.router.add_post("/api/styles/trial", self._api_styles_trial)
         app.router.add_get("/hub.js", self._static_root_file)
         app.router.add_get("/hub.css", self._static_root_file)
         app.router.add_get("/career.js", self._static_root_file)
         app.router.add_get("/career.css", self._static_root_file)
+        app.router.add_get("/dialogue_styles.css", self._static_root_file)
+        app.router.add_get("/dialogue_styles.js", self._static_root_file)
         app.router.add_post("/api/chat", self._api_chat)
         app.router.add_post("/api/settings", self._api_settings)
         app.router.add_post("/api/settings/prompt/reset", self._api_prompt_reset)
@@ -563,7 +571,7 @@ class GridMindServer:
 
     async def _static_root_file(self, request: web.Request) -> web.StreamResponse:
         name = request.path.lstrip("/")
-        if name not in {"styles.css", "app.js", "hub.js", "hub.css", "career.js", "career.css"}:
+        if name not in {"styles.css", "app.js", "hub.js", "hub.css", "career.js", "career.css", "dialogue_styles.css", "dialogue_styles.js"}:
             raise web.HTTPNotFound()
         target = STATIC_DIR / name
         if not target.exists():
@@ -575,6 +583,63 @@ class GridMindServer:
         if not target.exists():
             return web.Response(text="Career UI is not installed yet.", status=503)
         return web.FileResponse(target, headers={"Cache-Control": "no-cache"})
+
+    async def _styles_page(self, request: web.Request) -> web.StreamResponse:
+        target = STATIC_DIR / "dialogue_styles.html"
+        if not target.exists():
+            return web.Response(text="Dialogue styles UI is not installed yet.", status=503)
+        return web.FileResponse(target, headers={"Cache-Control": "no-cache"})
+
+    async def _api_styles_list(self, request: web.Request) -> web.Response:
+        from .styles import list_styles_public, normalize_style_id
+        is_mock = bool(getattr(self.service, "mock", False))
+        return self._jok(
+            ok=True,
+            active=normalize_style_id(self.config.get("dialogue_style")),
+            styles=list_styles_public(),
+            api_ready=bool(self.service.api_ready() and not is_mock),
+            mock=is_mock,
+        )
+
+    async def _api_styles_select(self, request: web.Request) -> web.Response:
+        from .styles import list_styles_public, normalize_style_id
+        body = await self._read_json(request)
+        raw_style = str(body.get("style_id") or body.get("dialogue_style") or "").strip()
+        from .styles import STYLE_REGISTRY
+        if raw_style not in STYLE_REGISTRY:
+            return self._jerr(f"未知对话风格：{raw_style or '(空)'}")
+        settings, error = await self.service.update_settings({"dialogue_style": raw_style})
+        if error:
+            return self._jerr(error)
+        active = normalize_style_id(self.config.get("dialogue_style"))
+        st_name = next(s["name"] for s in list_styles_public() if s["id"] == active)
+        return self._jok(ok=True, active=active, settings=settings, styles=list_styles_public(), message=f"已切换到「{st_name}」")
+
+    async def _api_styles_tts(self, request: web.Request) -> web.Response:
+        from .styles import STYLE_REGISTRY
+        body = await self._read_json(request)
+        style_id = str(body.get("style_id") or self.config.get("dialogue_style") or "default").strip()
+        if style_id not in STYLE_REGISTRY:
+            return self._jerr("未知对话风格")
+        text = str(body.get("text") or "")[:120]
+        result = await self.service.preview_style_tts(style_id, text or None)
+        extra = {k: v for k, v in result.items() if k not in {"ok", "message"}}
+        if result.get("ok"):
+            return self._jok(ok=True, message=str(result.get("message") or "已提交试听"), **extra)
+        return self._jerr(str(result.get("message") or "试听失败"), status=503, **extra)
+
+    async def _api_styles_trial(self, request: web.Request) -> web.Response:
+        from .styles import STYLE_REGISTRY
+        body = await self._read_json(request)
+        style_id = str(body.get("style_id") or self.config.get("dialogue_style") or "default").strip()
+        if style_id not in STYLE_REGISTRY:
+            return self._jerr("未知对话风格")
+        scenario = str(body.get("scenario") or "")[:300]
+        result = await self.service.preview_style_trial(style_id, scenario or None)
+        extra = {k: v for k, v in result.items() if k not in {"ok", "message"}}
+        if result.get("ok"):
+            return self._jok(ok=True, message=str(result.get("message") or "试跑完成"), **extra)
+        return self._jerr(str(result.get("message") or "试跑失败"), status=400, **extra)
 
     async def _healthz(self, request: web.Request) -> web.Response:
         return web.json_response({"ok": True, "app": APP_NAME, "version": __version__})

@@ -63,8 +63,9 @@ DEFAULTS: dict[str, Any] = {
     "custom_branding": {},
     "proactive_enabled": True,
     "proactive_cooldown_s": 14.0,
-    # Engineer response intensity
+    # Engineer response intensity & dialogue persona style
     "gear": "standard",
+    "dialogue_style": "default",
     # Voice interaction
     "mic_mode": "push_to_talk",
     "ptt_key": "F9",
@@ -205,6 +206,9 @@ def _coerce(key: str, value: Any) -> Any:
         text = "" if value is None else str(value).strip()
         if key == "gear" and text not in GEAR_CONFIG:
             return "standard"
+        if key == "dialogue_style":
+            from .styles import normalize_style_id
+            return normalize_style_id(text)
         if key == "mic_mode" and text not in {"push_to_talk", "always_on"}:
             return "push_to_talk"
         if key == "career_notify_mode" and text not in {"race_only", "race_and_sprint"}:

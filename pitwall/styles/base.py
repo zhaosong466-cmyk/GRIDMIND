@@ -1,0 +1,41 @@
+"""Data model for a selectable GRIDMIND dialogue style."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass(frozen=True)
+class DialogueStyle:
+    id: str
+    name: str
+    short_label: str
+    english: str
+    tagline: str
+    description: str
+    tags: tuple[str, ...] = ()
+    prompt_overlay: str = ""
+    preview_lines: tuple[str, ...] = ()
+    sample_dialogues: tuple[dict[str, str], ...] = ()
+    exemplars: tuple[dict[str, Any], ...] = ()
+    stats: dict[str, Any] = field(default_factory=dict)
+    provenance: dict[str, Any] = field(default_factory=dict)
+    tts_preview_text: str = ""
+
+    def to_public_dict(self) -> dict[str, Any]:
+        """Serializable, secret-free representation for the /styles page."""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "short_label": self.short_label,
+            "english": self.english,
+            "tagline": self.tagline,
+            "description": self.description,
+            "tags": list(self.tags),
+            "preview_lines": list(self.preview_lines),
+            "sample_dialogues": [dict(d) for d in self.sample_dialogues],
+            "tts_preview_text": self.tts_preview_text or (self.preview_lines[0] if self.preview_lines else ""),
+            "stats": dict(self.stats),
+            "provenance": dict(self.provenance),
+            "exemplar_count": len(self.exemplars),
+        }

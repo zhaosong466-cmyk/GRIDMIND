@@ -46,3 +46,7 @@ def test_real_bilingual_speech_synthesis_switches_voices(tmp_path: Path) -> None
             assert 1.0 < w.getnframes() / w.getframerate() < 30.0
     out = tmp_path / "mixed.wav"
     assert tts.synthesize("Safety Car 出动，大概率进站。", out_wav=out) == out and out.stat().st_size > 1000
+    # Regression: sentence ending with English term + Chinese period used to emit a lone
+    # ('zh', '。') run that made Piper and SAPI both return empty audio.
+    tail_en = tts.synthesize("进，这圈 box。出去直接 push。", out_wav=tmp_path / "tail_en.wav")
+    assert tail_en.stat().st_size > 5000 and tts.last_error is None

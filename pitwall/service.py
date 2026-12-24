@@ -22,8 +22,9 @@ from .ai.client import (
 )
 from .ai.context import build_messages
 from .ai.prompt import DEFAULT_SYSTEM_PROMPT
-from .ai.rules import sanitize_response
+from .ai.rules import RULES_KNOWLEDGE_2025, sanitize_response
 from .config import Config, GEAR_CONFIG, MASK
+from .styles import build_style_block, get_style, mock_style_reply, normalize_style_id
 from .telemetry.state import PRIORITY_WEIGHT, RaceState, _fmt_lap
 
 Notify = Callable[[], None]
@@ -208,6 +209,14 @@ class EngineerService:
             return self.config.public(include_devices=True, devices=self._devices()), None
         if any(k.startswith("llm_") for k in changed):
             self._last_error = None
+        if "dialogue_style" in changed:
+            st = get_style(changed["dialogue_style"])
+            self.messages.append({
+                "id": uuid.uuid4().hex[:12], "role": "system", "kind": "info",
+                "text": f"对话风格已切换为「{st.name}」。下一轮回复与播报开始使用该风格。",
+                "created_at": time.time(), "gear": self._gear(), "meta": {"trigger": None, "latency_ms": None},
+            })
+            self._trim_messages()
         # Audio/hotkey/window watchers are synchronous; each handles its own subset.
         if self.audio is not None and hasattr(self.audio, "apply_settings"):
             try:
@@ -587,6 +596,7 @@ class EngineerService:
                 "trigger_detail": (trigger or {}).get("detail") if trigger else None,
                 "latency_ms": None, "mock": self.mock, "source": source,
                 "direct": direct_text is not None,
+                "dialogue_style": normalize_style_id(self.config.get("dialogue_style")),
             },
         }
         self.messages.append(msg)
@@ -658,10 +668,13 @@ class EngineerService:
                 # build_messages appends it again, so exclude that one copy here.
                 if kind == "reply" and user_text is not None and history and history[-1]["role"] == "user" and history[-1]["content"] == user_text:
                     history.pop()
+                snap_now = self.state.snapshot()
+                style_id = normalize_style_id(self.config.get("dialogue_style"))
                 messages = build_messages(
                     system_prompt=str(self.config.get("system_prompt") or DEFAULT_SYSTEM_PROMPT),
-                    snapshot=self.state.snapshot(), gear=gear, history=history, user_text=user_text, trigger=trigger,
+                    snapshot=snap_now, gear=gear, history=history, user_text=user_text, trigger=trigger,
                     career_context=self.career_context_provider() if self.career_context_provider is not None else None,
+                    style_block=build_style_block(style_id, user_text=user_text, trigger=trigger, gear=gear, snapshot=snap_now),
                 )
                 client = OpenAICompatClient(settings)
                 max_tokens = min(int(settings.max_tokens), int(gear_cfg["max_tokens"]))
@@ -799,6 +812,14 @@ class EngineerService:
         """Deterministic local smoke/demo responder. Always labelled as simulated."""
         now = time.time()
         snap = self.state.snapshot(now)
+        styled_mock = mock_style_reply(
+            self.config.get("dialogue_style"), kind=kind, trigger=trigger, user_text=user_text, snap=snap,
+        )
+        if styled_mock is not None:
+            for i in range(0, len(styled_mock), 9):
+                await asyncio.sleep(0.018)
+                yield styled_mock[i:i + 9]
+            return
         t = snap.get("telemetry", {}) if snap else {}
         gear = self._gear()
         mode = (snap.get("session") or {}).get("mode", "unknown")
@@ -928,6 +949,64 @@ class EngineerService:
             result = await result
         return result if isinstance(result, dict) else {"ok": True, "message": "已提交试听"}
 
+    async def preview_style_tts(self, style_id: str, text: str | None = None) -> dict[str, Any]:
+        st = get_style(style_id)
+        line = str(text or "").strip()[:120] or st.tts_preview_text or (st.preview_lines[0] if st.preview_lines else "")
+        if not line:
+            return {"ok": False, "message": "该风格暂无可试听的语音示例"}
+        if self.audio is None or not hasattr(self.audio, "preview_tts"):
+            return {"ok": False, "message": "语音输出引擎尚未启动，无法试听"}
+        result = self.audio.preview_tts(line)
+        if isinstance(result, Awaitable):
+            result = await result
+        out = result if isinstance(result, dict) else {"ok": True, "message": "已提交试听"}
+        out = dict(out)
+        out["text"] = line
+        return out
+
+    async def preview_style_trial(self, style_id: str, scenario: str | None = None) -> dict[str, Any]:
+        """Stateless one-off style preview: never touches live chat history or TTS."""
+        st = get_style(style_id)
+        scenario_text = " ".join(str(scenario or "").split())[:300].strip()
+        if not scenario_text:
+            scenario_text = "正赛第 22 圈，你在 P4，medium 胎已跑 18 圈、抓地明显下降，后车距你 1.1 秒，出站窗口还未完全确认。"
+        sys_prompt = str(self.config.get("system_prompt") or DEFAULT_SYSTEM_PROMPT)
+        style_block = build_style_block(st.id, user_text=scenario_text, gear="standard")
+        if self.mock or st.id == "default" and self.mock:
+            sample = st.sample_dialogues[0]["engineer"] if st.sample_dialogues else (st.preview_lines[0] if st.preview_lines else "收到。")
+            return {"ok": True, "simulated": True, "text": sample, "message": "演示模式：返回内置风格示例，未调用真实模型。"}
+        if not self.api_ready():
+            return {"ok": False, "message": "尚未配置模型 API。可先点「语音试听」听示例，或在「设置 → AI 模型」填写 Key 后再试跑。"}
+        messages = [
+            {"role": "system", "content": sys_prompt},
+            {"role": "system", "content": RULES_KNOWLEDGE_2025 + "\n\n【风格试跑专用虚拟场景】以下是界面上的风格测试题，不是真实比赛遥测，不要引用任何当前遥测数值。\n虚拟场景：" + scenario_text},
+        ]
+        if style_block:
+            messages.append({"role": "system", "content": style_block})
+        messages.append({"role": "user", "content": "请只用你当前的说话风格，给出这段无线电里你会对车手说的话。"})
+        settings = self._llm_settings()
+        client = OpenAICompatClient(settings)
+        max_tokens = min(int(settings.max_tokens), 240)
+        try:
+            raw = await client.complete(messages, max_tokens=max_tokens, temperature=settings.temperature)
+        except LLMError as exc:
+            return {"ok": False, "message": f"试跑失败：{exc}"}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "message": f"试跑失败：{type(exc).__name__}: {exc}"}
+        safe_parts: list[str] = []
+        issues: list[str] = []
+        for piece in _pop_speakable(raw, flush=True)[0]:
+            safe_piece, found = sanitize_response(piece)
+            issues.extend(i for i in found if i not in issues)
+            if safe_piece:
+                safe_parts.append(safe_piece)
+        return {
+            "ok": bool(safe_parts), "simulated": False,
+            "text": " ".join(safe_parts) or "（模型没有返回可用内容，请降低思考档位或重试。）",
+            "guard_issues": issues,
+            "message": "真实模型试跑完成（未写入实时对话记录）。" if safe_parts else "模型输出为空。",
+        }
+
     async def play_chime_preview(self, kind: str = "open") -> dict[str, Any]:
         if self.audio is None or not hasattr(self.audio, "preview_chime"):
             return {"ok": False, "message": "音频引擎尚未启动"}
@@ -1042,6 +1121,8 @@ class EngineerService:
                 "provider_label": _provider_label(str(self.config.get("llm_base_url") or "")),
                 "last_error": self._last_error, "proactive": bool(self.config.get("proactive_enabled")),
                 "mock": self.mock, "last_latency_ms": self._last_api_latency_ms,
+                "dialogue_style": normalize_style_id(self.config.get("dialogue_style")),
+                "dialogue_style_label": get_style(self.config.get("dialogue_style")).short_label,
             },
             "messages": [dict(m, meta=dict(m.get("meta") or {})) for m in self.messages],
             "suggestions": list(self.suggestions),

@@ -29,3 +29,9 @@ Thumbs.db
 .env.*
 *.pem
 *.key
+
+# Local-only agent notes, verification screenshots and root-level doc duplicates
+AGENT.md
+docs/screenshots/
+/F1_25_UDP遥测数据分类表.md
+/F1_25_UDP遥测数据分类表.xlsx

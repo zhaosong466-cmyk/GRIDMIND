@@ -1083,6 +1083,11 @@
     const micMode = normalizeMic(r.mode || (state.settings && state.settings.mic_mode));
     setText(E.micModeTag, MIC_MODE_LABEL[micMode]);
     if (E.micModeTag) E.micModeTag.title = `${MIC_MODE_LABEL[micMode]}（${key}）· 点击打开语音与收音设置`;
+    if (E.styleTag) {
+      const styleShort = (state.ai && state.ai.dialogue_style_label) || (state.settings && state.settings.dialogue_style_label) || '默认风格';
+      setText(E.styleTag, styleShort);
+      E.styleTag.title = `当前对话风格：${styleShort} · 点击打开对话风格选择页面`;
+    }
 
     // contextual warnings
     let warning = '';

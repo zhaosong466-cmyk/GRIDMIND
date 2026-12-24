@@ -1,0 +1,336 @@
+/* GRIDMIND · dialogue_styles.js — /styles 页面逻辑（无外部依赖、无 innerHTML） */
+(function () {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  let styles = [];
+  let activeId = 'default';
+  let selectedId = 'default';
+  let apiReady = false;
+  let serverMock = false;
+  let loadedOnce = false;
+  let busy = false;
+  let toastTimer = null;
+
+  const PRESETS = [
+    { label: '正赛 · 进站窗口', scene: '正赛第 22 圈，你在 P4，medium 胎已跑 18 圈抓地下降，后车距你 1.1 秒，问现在要不要进站抢 undercut。' },
+    { label: '排位 · 出场圈', scene: '排位赛 Q3 出场圈，还有 4 分钟 Q3 结束，前面有一台慢车压速，车手问能不能跟上。' },
+    { label: '正赛 · 车手烦躁', scene: '正赛刚被人挤出赛道丢了位置，车手很恼火抱怨判罚不公，当前赛车没有明显损伤。' },
+    { label: '安全车 · 策略抉择', scene: '安全车刚出动，我们还没进过站，赛道位置不错，车手问要不要趁现在进站换胎。' },
+  ];
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  }
+
+  function showToast(text, tone) {
+    const t = $('dsToast');
+    t.textContent = text;
+    t.dataset.tone = tone || 'info';
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, 3600);
+  }
+
+  async function apiGet(path) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+    try {
+      const r = await fetch(path, { signal: ctrl.signal, cache: 'no-store' });
+      const data = await r.json();
+      if (!r.ok || data.ok === false) throw new Error(data.message || ('HTTP ' + r.status));
+      return data;
+    } finally { clearTimeout(timer); }
+  }
+
+  async function apiPost(path, body, timeoutMs) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs || 15000);
+    try {
+      const r = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {}),
+        signal: ctrl.signal,
+      });
+      const data = await r.json();
+      return data || { ok: false, message: '响应为空' };
+    } catch (err) {
+      if (err && err.name === 'AbortError') return { ok: false, message: '请求超时，模型或语音服务响应较慢，请稍后重试。' };
+      return { ok: false, message: String(err && err.message || err) };
+    } finally { clearTimeout(timer); }
+  }
+
+  function renderRail() {
+    const list = $('styleList');
+    list.textContent = '';
+    $('styleCount').textContent = String(styles.length);
+    $('activeName').textContent = (styles.find((s) => s.id === activeId) || {}).name || '默认风格';
+    $('activeChip').dataset.loading = 'false';
+
+    for (const st of styles) {
+      const btn = el('button', 'ds-style-item' + (st.id === selectedId ? ' is-selected' : ''));
+      btn.type = 'button';
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', st.id === selectedId ? 'true' : 'false');
+      btn.dataset.styleId = st.id;
+
+      const top = el('div', 'ds-style-item-top');
+      top.appendChild(el('b', '', st.short_label || st.name));
+      if (st.id === activeId) top.appendChild(el('span', 'ds-mini-pill', '当前使用'));
+      else if (st.id === selectedId) top.appendChild(el('span', 'ds-mini-pill ds-mini-pill--muted', '预览中'));
+      else top.appendChild(el('span', 'ds-mini-pill ds-mini-pill--muted', '可选'));
+
+      btn.appendChild(top);
+      btn.appendChild(el('p', '', st.tagline || st.name));
+      btn.addEventListener('click', () => {
+        selectedId = st.id;
+        renderRail();
+        renderDetail();
+      });
+      list.appendChild(btn);
+    }
+  }
+
+  function renderDetail() {
+    const st = styles.find((s) => s.id === selectedId) || styles[0];
+    if (!st) return;
+    selectedId = st.id;
+    const isCurrent = st.id === activeId;
+
+    $('dEnglish').textContent = st.english || st.id;
+    $('dName').textContent = st.name;
+    $('dTagline').textContent = st.tagline || '';
+    $('dDescription').textContent = st.description || '';
+
+    const badge = $('dBadge');
+    badge.textContent = isCurrent ? '● 当前生效' : '预览中 · 点击启用';
+    badge.className = 'ds-badge' + (isCurrent ? ' is-active' : '');
+
+    const applyBtn = $('applyBtn');
+    applyBtn.textContent = isCurrent ? '当前正在使用此风格' : `使用「${st.short_label || st.name}」`;
+    applyBtn.className = 'ds-btn ds-btn--orange' + (isCurrent ? ' is-current' : '');
+    applyBtn.disabled = isCurrent || busy;
+
+    const tags = $('dTags');
+    tags.textContent = '';
+    for (const tag of st.tags || []) tags.appendChild(el('span', 'ds-tag', tag));
+
+    // Provenance & stats
+    const prov = st.provenance || {};
+    $('dProvenanceNote').textContent = prov.note || '该风格由内置工程师提示词驱动，不叠加额外风格层。';
+    $('dTermsNote').textContent = prov.terms_note || '朗读由本地双语 Piper 语音引擎完成：中文正文与英文术语分别使用对应声线合成。';
+
+    const statsDl = $('dStats');
+    statsDl.textContent = '';
+    const stats = st.stats || {};
+    for (const key of Object.keys(stats)) {
+      const row = el('div', 'ds-stat');
+      row.appendChild(el('dt', '', key));
+      row.appendChild(el('dd', '', String(stats[key])));
+      statsDl.appendChild(row);
+    }
+
+    // Samples
+    const samples = $('dSamples');
+    samples.textContent = '';
+    const dialogues = (st.sample_dialogues || []).slice();
+    if (!dialogues.length && (st.preview_lines || []).length) {
+      dialogues.push({ context: '代表语句试听', driver: '（单句示例）', engineer: st.preview_lines[0] });
+    }
+    const speakerSvg = () => {
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(svgNS, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '1.9');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      for (const d of ['M11 5 6 9H2v6h4l5 4V5Z', 'M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14']) {
+        const p = document.createElementNS(svgNS, 'path');
+        p.setAttribute('d', d);
+        svg.appendChild(p);
+      }
+      return svg;
+    };
+    for (const item of dialogues) {
+      const box = el('div', 'ds-sample');
+      box.appendChild(el('div', 'ds-sample-ctx', item.context || '典型场景'));
+      const dBubble = el('div', 'ds-bubble-driver');
+      dBubble.appendChild(el('div', 'ds-bubble-role', 'DRIVER · 车手'));
+      dBubble.appendChild(el('div', '', item.driver || ''));
+      box.appendChild(dBubble);
+
+      const eBubble = el('div', 'ds-bubble-eng');
+      eBubble.appendChild(el('div', 'ds-bubble-role', 'ENGINEER · 此风格工程师'));
+      const lineRow = el('div', 'ds-eng-line');
+      lineRow.appendChild(el('div', '', item.engineer || ''));
+      const sBtn = el('button', 'ds-speak-btn');
+      sBtn.type = 'button';
+      sBtn.title = '用本地语音试听这句（自动中英混读）';
+      sBtn.appendChild(speakerSvg());
+      sBtn.addEventListener('click', () => playTts(st.id, String(item.engineer || '').slice(0, 118)));
+      lineRow.appendChild(sBtn);
+      eBubble.appendChild(lineRow);
+      if (item.source_en) {
+        eBubble.appendChild(el('div', 'ds-source-en', item.source_en));
+      }
+      box.appendChild(eBubble);
+      samples.appendChild(box);
+    }
+    renderTrialMode();
+  }
+
+  function renderTrialMode() {
+    const pill = $('trialModePill');
+    if (apiReady) {
+      pill.textContent = '真实模型 · 消耗少量额度';
+      pill.dataset.tone = 'live';
+      $('trialHint').textContent = '已配置模型 API。点击试跑会向你的模型接口发送一次请求（简短上下文、少量 token），结果不会写入赛控台对话记录，也不会自动混进正式比赛上下文。';
+    } else if (serverMock) {
+      pill.textContent = '演示模式 · 返回本地示例';
+      pill.dataset.tone = 'mock';
+      $('trialHint').textContent = '当前是本地演示模式（不会调用真实模型）。试跑返回该风格的预置示例文本；你也可以直接点上方“试听代表语音”用本地 TTS 试听。';
+    } else {
+      pill.textContent = '未配置模型 API · 返回本地示例';
+      pill.dataset.tone = 'mock';
+      $('trialHint').textContent = '尚未配置可用的模型 API，试跑只返回该风格预置的示例文本。填入 API 后可直接用真实模型试一句；也可以先点“试听代表语音”。';
+    }
+  }
+
+  function renderTrialPresets() {
+    const wrap = $('trialPresets');
+    wrap.textContent = '';
+    PRESETS.forEach((p, idx) => {
+      const b = el('button', 'ds-preset-btn' + (idx === 0 ? ' is-active' : ''), p.label);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        $('trialScenario').value = p.scene;
+        wrap.querySelectorAll('.ds-preset-btn').forEach((n) => n.classList.remove('is-active'));
+        b.classList.add('is-active');
+      });
+      wrap.appendChild(b);
+    });
+    $('trialScenario').value = PRESETS[0].scene;
+  }
+
+  async function loadAll() {
+    $('dsLoading').hidden = false;
+    $('dsError').hidden = true;
+    $('dsDetail').hidden = true;
+    try {
+      const data = await apiGet('/api/styles');
+      styles = Array.isArray(data.styles) ? data.styles : [];
+      activeId = data.active || 'default';
+      apiReady = !!data.api_ready;
+      serverMock = !!data.mock;
+      if (!loadedOnce) {
+        selectedId = activeId;
+        loadedOnce = true;
+      }
+      if (!styles.some((s) => s.id === selectedId)) selectedId = activeId;
+      if (!styles.some((s) => s.id === selectedId) && styles.length) selectedId = styles[0].id;
+      renderRail();
+      renderDetail();
+      $('dsLoading').hidden = true;
+      $('dsDetail').hidden = false;
+    } catch (err) {
+      $('dsLoading').hidden = true;
+      $('dsError').hidden = false;
+      $('dsErrorText').textContent = String(err && err.message || err) + '（如服务正在启动，请点重新加载。）';
+    }
+  }
+
+  async function applySelected() {
+    if (busy) return;
+    const st = styles.find((s) => s.id === selectedId);
+    if (!st || st.id === activeId) return;
+    busy = true;
+    const btn = $('applyBtn');
+    btn.disabled = true;
+    btn.textContent = '正在应用…';
+    const res = await apiPost('/api/styles/select', { style_id: st.id });
+    busy = false;
+    if (res.ok) {
+      activeId = res.active || st.id;
+      renderRail();
+      renderDetail();
+      showToast(res.message || '对话风格已切换', 'ok');
+      $('actionStatus').textContent = '已保存，立即对下一轮对话与语音播报生效';
+    } else {
+      renderDetail();
+      showToast(res.message || '切换失败', 'error');
+    }
+  }
+
+  async function playTts(styleId, text) {
+    const res = await apiPost('/api/styles/tts', { style_id: styleId, text: text || '' }, 15000);
+    if (res.ok) {
+      showToast(res.message || '已开始本地语音试听', 'ok');
+      $('actionStatus').textContent = text ? ('试听：' + text) : (res.message || '');
+    } else {
+      showToast(res.message || '语音试听失败', 'error');
+    }
+  }
+
+  async function runTrial() {
+    if (busy) return;
+    const st = styles.find((s) => s.id === selectedId);
+    if (!st) return;
+    busy = true;
+    const btn = $('trialRunBtn');
+    btn.disabled = true;
+    btn.textContent = '模型思考中…';
+    $('trialStatus').textContent = '正在请求模型接口（最长约 40 秒）…';
+    const res = await apiPost('/api/styles/trial', { style_id: st.id, scenario: $('trialScenario').value }, 42000);
+    busy = false;
+    btn.disabled = false;
+    btn.textContent = '调用模型试跑';
+    $('trialStatus').textContent = '';
+    if (res.ok) {
+      $('trialResult').textContent = res.text || '';
+      const b = $('trialBadge');
+      b.textContent = res.simulated ? '演示示例（未调模型）' : '真实模型试跑';
+      b.dataset.tone = res.simulated ? 'mock' : 'live';
+      $('trialResultBox').hidden = false;
+    } else {
+      showToast(res.message || '试跑失败', 'error');
+      $('trialResult').textContent = res.message || '试跑失败';
+      $('trialBadge').textContent = '试跑未成功';
+      $('trialBadge').dataset.tone = 'mock';
+      $('trialResultBox').hidden = false;
+    }
+  }
+
+  function bind() {
+    $('applyBtn').addEventListener('click', applySelected);
+    $('refreshBtn').addEventListener('click', loadAll);
+    $('retryBtn').addEventListener('click', loadAll);
+    $('ttsBtn').addEventListener('click', () => playTts(selectedId, ''));
+    $('trialRunBtn').addEventListener('click', runTrial);
+    $('trialSpeakBtn').addEventListener('click', () => {
+      const text = ($('trialResult').textContent || '').slice(0, 118);
+      if (text) playTts(selectedId, text);
+    });
+    renderTrialPresets();
+    // Periodically reflect external style switches made from another window.
+    setInterval(async () => {
+      try {
+        const s = await apiGet('/api/state');
+        const cur = (s && s.ai && s.ai.dialogue_style) || (s && s.settings && s.settings.dialogue_style);
+        if (cur && cur !== activeId) {
+          activeId = cur;
+          renderRail();
+          if (!$('dsDetail').hidden) renderDetail();
+        }
+      } catch (_err) { /* offline tolerable */ }
+    }, 8000);
+  }
+
+  bind();
+  loadAll();
+})();

@@ -316,7 +316,7 @@ def build_race_context(snapshot: dict[str, Any], gear: str = "standard", trigger
 def build_messages(
     *, system_prompt: str, snapshot: dict[str, Any], gear: str, history: list[dict[str, str]],
     user_text: str | None = None, trigger: dict[str, Any] | None = None,
-    career_context: str | None = None,
+    career_context: str | None = None, style_block: str = "",
 ) -> list[dict[str, str]]:
     """Build the chat completion request sent to the OpenAI-compatible endpoint."""
     context = build_race_context(snapshot, gear=gear, trigger=trigger)
@@ -328,6 +328,8 @@ def build_messages(
     ]
     if career_context:
         messages.append({"role": "system", "content": career_context})
+    if style_block and style_block.strip():
+        messages.append({"role": "system", "content": style_block.strip()})
     # Bounded multi-turn memory; avoid repeating proactive bulletins as if user spoke.
     for item in history[-8:]:
         role = item.get("role")

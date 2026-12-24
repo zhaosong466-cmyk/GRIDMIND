@@ -669,6 +669,12 @@ kbd { font-family: var(--font-label); }
   transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
 }
 .mode-tag:hover { border-style: solid; border-color: var(--orange); color: var(--text); background: rgba(255, 90, 31, 0.07); }
+.ds-top-link { text-decoration: none; display: inline-flex; align-items: center; }
+.style-mode-tag {
+  display: inline-flex; align-items: center; text-decoration: none;
+  border-color: rgba(255, 90, 31, 0.34); color: #FFB79D; background: rgba(255, 90, 31, 0.06);
+}
+.style-mode-tag:hover { text-decoration: none; color: var(--text); border-color: var(--orange); }
 .btn--stop {
   height: 26px;
   padding: 0 10px 0 8px;
