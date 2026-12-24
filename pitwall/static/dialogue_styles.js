@@ -22,6 +22,13 @@
     { label: '正赛 · 车手烦躁', scene: '正赛刚被人挤出赛道丢了位置，车手很恼火抱怨判罚不公，当前赛车没有明显损伤。' },
     { label: '安全车 · 策略抉择', scene: '安全车刚出动，我们还没进过站，赛道位置不错，车手问要不要趁现在进站换胎。' },
   ];
+  const EN_PRESETS = [
+    { label: 'Race · Pit window', scene: 'Race lap 22, P4 on 18-lap mediums losing grip, car behind 1.1s back. Driver asks whether to box now for the undercut.' },
+    { label: 'Qualifying · Out lap', scene: 'Qualifying Q3 out lap, 4 minutes left, a slow car ahead is holding the queue. Driver asks if he can follow it closely.' },
+    { label: 'Race · Frustrated driver', scene: 'Driver was forced off track and lost a position. He is furious about the stewards. No visible car damage.' },
+    { label: 'Race · Safety car / VSC', scene: 'Safety car just deployed and we have not pitted yet. Driver asks whether to take the free pit window now.' },
+  ];
+  let presetsLangMode = '';
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -272,6 +279,8 @@
         $('trialRunBtn').textContent = (apiReady ? '' : '(本地规则) ') + '归纳并匹配原声';
       }
     }
+    const mode = st.kind === 'english_original' ? 'en' : 'zh';
+    if (presetsLangMode !== mode) renderTrialPresets(mode);
     renderTrialMode();
   }
 
@@ -316,10 +325,13 @@
     }
   }
 
-  function renderTrialPresets() {
+  function renderTrialPresets(mode) {
+    const useMode = mode || 'zh';
+    presetsLangMode = useMode;
+    const data = useMode === 'en' ? EN_PRESETS : PRESETS;
     const wrap = $('trialPresets');
     wrap.textContent = '';
-    PRESETS.forEach((p, idx) => {
+    data.forEach((p, idx) => {
       const b = el('button', 'ds-preset-btn' + (idx === 0 ? ' is-active' : ''), p.label);
       b.type = 'button';
       b.addEventListener('click', () => {
@@ -329,7 +341,7 @@
       });
       wrap.appendChild(b);
     });
-    $('trialScenario').value = PRESETS[0].scene;
+    $('trialScenario').value = data[0].scene;
   }
 
   async function loadAll() {

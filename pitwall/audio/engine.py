@@ -248,7 +248,8 @@ class AudioEngine:
         style = str(self.config.get("dialogue_style") or "default").strip()
         if style == "gp_lambiase":
             return "gp_baritone"
-        if style == "gp_audio_replay":
+        if style in ("gp_audio_replay", "gp_lambiase_en"):
+            # Both use northern English male baritone (~119 Hz natural pitch).
             return "male_clear"
         # Original default and English-original keep the original female voice ("其他与原版不变").
         return "female_default"

@@ -29,6 +29,9 @@ def test_audio_engine_auto_voice_profile_mapping(tmp_path: Path) -> None:
     cfg._data["dialogue_style"] = "gp_lambiase"
     assert engine._desired_voice_profile() == "gp_baritone"
 
+    cfg._data["dialogue_style"] = "gp_lambiase_en"
+    assert engine._desired_voice_profile() == "male_clear"
+
     cfg._data["dialogue_style"] = "gp_audio_replay"
     assert engine._desired_voice_profile() == "male_clear"
 
@@ -95,4 +98,18 @@ def test_service_style_preview_uses_gp_baritone_for_gp_style(tmp_path: Path) -> 
     async def run() -> None:
         await svc.preview_style_tts("gp_lambiase")
         assert fake.calls and fake.calls[-1][1] == "gp_baritone"
+        await svc.preview_style_tts("gp_lambiase_en")
+        assert fake.calls and fake.calls[-1][1] == "male_clear"
     asyncio.run(run())
+
+
+def test_gp_lambiase_en_block_scene_matching_and_rule_guard() -> None:
+    from pitwall.styles import build_style_block, get_style
+    st = get_style("gp_lambiase_en")
+    assert st.id in ("gp_lambiase_en",) and st.kind == "english_original"
+    b_pit = build_style_block("gp_lambiase_en", user_text="Should we pit now to undercut the car ahead?")
+    assert "Driver:" in b_pit and "You:" in b_pit and "【本轮" not in b_pit
+    b_sc = build_style_block("gp_lambiase_en", user_text="Safety car is out, how long left?")
+    assert b_sc != b_pit
+    b_pen = build_style_block("gp_lambiase_en", user_text="I got a track limits penalty, what's happening?")
+    assert "track limit" in b_pen.lower() or "penalty" in b_pen.lower()

@@ -16,12 +16,13 @@ from .base import DialogueStyle
 from .default import DEFAULT_STYLE
 from .gp_audio_replay import GP_AUDIO_REPLAY_STYLE
 from .gp_lambiase import GP_LAMBIASE_STYLE
+from .gp_lambiase_en import GP_LAMBIASE_EN_STYLE
 from .original_english import ORIGINAL_ENGLISH_STYLE
 
 DEFAULT_STYLE_ID = "default"
 
 STYLE_REGISTRY: dict[str, DialogueStyle] = {
-    s.id: s for s in (DEFAULT_STYLE, GP_LAMBIASE_STYLE, ORIGINAL_ENGLISH_STYLE, GP_AUDIO_REPLAY_STYLE)
+    s.id: s for s in (DEFAULT_STYLE, GP_LAMBIASE_STYLE, GP_LAMBIASE_EN_STYLE, ORIGINAL_ENGLISH_STYLE, GP_AUDIO_REPLAY_STYLE)
 }
 
 
@@ -58,21 +59,21 @@ def _score_exemplar(ex: dict[str, Any], query: str, scene: str) -> float:
 
 def _detect_scene(query: str, snapshot: dict[str, Any] | None = None) -> str:
     low = query.lower()
-    if any(k in low for k in ("排位", "q3", "q2", "q1", "飞驰圈", "出场圈", "qualifying")):
+    if any(k in low for k in ("排位", "q3", "q2", "q1", "飞驰圈", "出场圈", "qualifying", "out lap", "flying lap", "pole lap")):
         return "qualifying"
-    if any(k in low for k in ("安全车", "vsc", "红旗")):
+    if any(k in low for k in ("安全车", "vsc", "红旗", "safety car", "red flag", "virtual safety")):
         return "sc_vsc"
-    if any(k in low for k in ("碰撞", "撞了", "失误", "锁死", "冲出", "打滑", "spin", "撞车")):
+    if any(k in low for k in ("碰撞", "撞了", "失误", "锁死", "冲出", "打滑", "spin", "撞车", "crash", "contact", "lock-up", "forced me off", "went wide")):
         return "mistake_contact"
-    if any(k in low for k in ("进站", "box", "undercut", "overcut", "换胎", "窗口")):
+    if any(k in low for k in ("进站", "box", "undercut", "overcut", "换胎", "窗口", "pit window", "pit stop", "pit now", "box this")):
         return "pit_strategy"
-    if any(k in low for k in ("轮胎", "衰减", "磨损", "抓地", "温度", "tyre")):
+    if any(k in low for k in ("轮胎", "衰减", "磨损", "抓地", "温度", "tyre", "tire", "deg", "graining")):
         return "tyre_management"
-    if any(k in low for k in ("雨", "湿地", "全雨", "半雨")):
+    if any(k in low for k in ("雨", "湿地", "全雨", "半雨", "rain", "drops", "wet track")):
         return "wet_weather"
-    if any(k in low for k in ("罚", "赛道限制", "处罚", "penalty")):
+    if any(k in low for k in ("罚", "赛道限制", "处罚", "penalty", "track limits", "track limit")):
         return "penalty"
-    if any(k in low for k in ("夺冠", "第一", "胜利", "杆位", "pole", "赢了")):
+    if any(k in low for k in ("夺冠", "第一", "胜利", "杆位", "pole", "赢了", "victory", "won the race", "we won")):
         return "triumph"
     if snapshot:
         sess = snapshot.get("session") or {}
@@ -124,11 +125,18 @@ def build_style_block(
         st.prompt_overlay.strip(),
     ]
     if chosen:
-        ex_lines = ["【本轮精选风格参考示例】（只模仿说话方式、句长、语气与节奏；示例中的数字、车手或策略绝不可当作当前赛况，不要照抄无关内容）"]
-        for ex in chosen:
-            ctx = str(ex.get("context") or "").strip()
-            head = f"场景参考（{ex.get('scene', '')}）：{ctx}" if ctx else f"场景参考（{ex.get('scene', '')}）"
-            ex_lines.append(f"{head}\n车手：{ex.get('driver', '')}\n你：{ex.get('engineer', '')}")
+        if st.kind == "english_original":
+            ex_lines = ["【Style reference examples — imitate phrasing/rhythm ONLY, never reuse example numbers or facts as current telemetry】"]
+            for ex in chosen:
+                ctx = str(ex.get("context") or "").strip()
+                head = f"Reference scene ({ex.get('scene', '')}): {ctx}" if ctx else f"Reference scene ({ex.get('scene', '')})"
+                ex_lines.append(f"{head}\nDriver: {ex.get('driver', '')}\nYou: {ex.get('engineer', '')}")
+        else:
+            ex_lines = ["【本轮精选风格参考示例】（只模仿说话方式、句长、语气与节奏；示例中的数字、车手或策略绝不可当作当前赛况，不要照抄无关内容）"]
+            for ex in chosen:
+                ctx = str(ex.get("context") or "").strip()
+                head = f"场景参考（{ex.get('scene', '')}）：{ctx}" if ctx else f"场景参考（{ex.get('scene', '')}）"
+                ex_lines.append(f"{head}\n车手：{ex.get('driver', '')}\n你：{ex.get('engineer', '')}")
         parts.append("\n\n".join(ex_lines))
     return "\n\n".join(parts)
 

@@ -1125,6 +1125,8 @@ class EngineerService:
         try:
             if st.id == "gp_lambiase":
                 result = self.audio.preview_tts(line, profile_id="gp_baritone")
+            elif st.id == "gp_lambiase_en":
+                result = self.audio.preview_tts(line, profile_id="male_clear")
             else:
                 result = self.audio.preview_tts(line)
         except TypeError:

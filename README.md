@@ -275,7 +275,7 @@ python -m venv .venv
 | `llm_api_key` | 空 | 用户自填；本地保存、界面掩码、日志不输出 |
 | `llm_temperature` / `llm_max_tokens` / `llm_timeout_s` | 0.35 / 512 / 35 | 可见回答上限受档位进一步限制（精简120/标准280/详尽560 与设置较小值）。显式开启思考时自动额外预留隐藏推理预算：low +512 / high +1024 / max +2048 tokens，总上限 8192；`auto`/`off` 不加。 |
 | `gear` | `standard` | `concise` / `standard` / `detailed` |
-| `dialogue_style` | `default` | 对话风格 ID（`default` 默认工程师、`gp_lambiase` GP 中文风格、`original_english` 纯英语原版、`gp_audio_replay` GP 原声选段）；在独立页面 `/styles` 选择，立即对下一轮回复与语音生效 |
+| `dialogue_style` | `default` | 对话风格 ID（`default` 默认工程师、`gp_lambiase` GP 中文风格、`gp_lambiase_en` GP 纯英文蒸馏风格、`original_english` 纯英语原版、`gp_audio_replay` GP 原声选段）；在独立页面 `/styles` 选择，立即对下一轮回复与语音生效 |
 | `proactive_enabled` / `proactive_cooldown_s` | true / 14 s | 主动触发开关与基准冷却；档位再按 1.8× / 1.0× / 0.55× 调整，且有每分钟上限 |
 | `mic_mode` / `ptt_key` | `push_to_talk` / `F9` | 可切 `always_on`；按键支持字母、数字、F1–F24、Space 等，规范如 `F9`、`x`、`Space` |
 | `input_device` / `output_device` | null（系统默认） | 设置页下拉可选；换设备后自动重开采集 |
@@ -297,7 +297,7 @@ python -m venv .venv
 
 ### 8.1 自动验证与冒烟
 
-- **182 项 pytest 自动化测试全部通过**：覆盖 F1 25 format 2025 的 16 类包/21 类事件解析、状态机与触发、会话语义/排位分段与 Q3 排名、出站交通条件与隐藏规则口吻、2025 规则护栏、AI 客户端流式与错误映射及思考预算、双语本地 TTS/ASR 分段、提示音/确认语 FIFO、车手生涯/识图校验/备份、手柄映射与配置持久化、本地 HTTP 写接口防护、设置/动作/备份导入与 WebSocket 握手测试、`Config` 专门测试与 CareerStore 公开 API 测试，以及对话风格注册表/页面真实路由表/跨站防护/示例句规则护栏测试。
+- **183 项 pytest 自动化测试全部通过**：覆盖 F1 25 format 2025 的 16 类包/21 类事件解析、状态机与触发、会话语义/排位分段与 Q3 排名、出站交通条件与隐藏规则口吻、2025 规则护栏、AI 客户端流式与错误映射及思考预算、双语本地 TTS/ASR 分段、提示音/确认语 FIFO、车手生涯/识图校验/备份、手柄映射与配置持久化、本地 HTTP 写接口防护、设置/动作/备份导入与 WebSocket 握手测试、`Config` 专门测试与 CareerStore 公开 API 测试，以及对话风格注册表/页面真实路由表/跨站防护/示例句规则护栏测试。
 - 本地真实语音链路已测试：中文/英文 Piper 可生成语音，纯英文句可经本地 faster-whisper 正确转写；真实识别的口音/延迟取决于设备和环境。
 - 后端以 `--demo --mock-ai` 做过启动冒烟，语音引擎、本地模型预热、Web UI、演示遥测与设定回显正常；发布前对仓库内容做了密钥/个人数据排除和敏感信息扫描。
 
@@ -373,7 +373,7 @@ python -m venv .venv
 - 页面左侧为**风格库列表**（由后端注册表动态渲染，后续新增风格会自动出现在列表中，页面预留了“更多风格后续加入”扩展说明），右侧展示选中风格的简介、特征标签、实测蒸馏指标、对话示例（带真实原话参考出处，逐句可用本地 TTS 试听）、语音试听与**实时试一句**（用配置好的模型在独立请求中试跑当前风格，不写入实时对话记录，明确标注是否真实调用模型）。
 - 点「使用这个风格」立即保存到本机配置 `dialogue_style` 并对下一轮回复与播报生效，切换会在通话记录里留下一条系统提示。
 
-### 内置风格（四种，可随时切换）
+### 内置风格（五种，可随时切换）
 1. **默认工程师**（`default`）：原有 GRIDMIND 工程师口吻，不叠加任何额外风格提示词，行为与之前完全一致。
 2. **GP · 兰比亚斯**（`gp_lambiase`）：基于 Max Verstappen 比赛工程师 GP（Gianpiero Lambiase）2025 赛季公开无线电语音蒸馏的说话风格：
    - **中文为主、术语留英文**：整句用中文口语表达，保留 `undercut`、`overcut`、`box` / `box box`、`push`、`DRS`、`ERS`、`VSC`、`deg`、`stint`、`gap`、`window`、`lift and coast` 等英文术语；双语本地 Piper TTS 自动对英文片段切英文声线朗读。
@@ -391,6 +391,13 @@ python -m venv .venv
    - **打断与兜底**：按下 PTT 或提出新问题会通过 `_cancel_seq` / `_ptt_active` 在约 12ms 粒度内停掉原声；`original_english`/本模式下未配 API、演示模式或模型调用异常时自动用本地场景规则选段兜底，照样能播原声。精确排位计时直出（`direct_text`）保持原清晰念数方式，不换成模糊原声。
    - 原声播放不依赖 Piper TTS 模型是否就绪（只走 `sounddevice` 输出）；在 `/styles` 页面可逐条在浏览器里试听全部 30 段原声，或用「归纳并匹配原声」测试 AI 选段。
 
+5. **GP 风格 · 纯英文蒸馏版**（`gp_lambiase_en`，v1.2.2 新增）：GP 说话风格的纯英文原版。
+   - 与 GP 中文风格同源（同一批 2025 公开 GP 语音、实测韵律和人工核读语料），但提示词规则与少样本示例直接全部用英文编写（示例标签 `Driver:` / `You:`），避免中文思维翻译成英文的翻译腔。
+   - 直接保留 GP 标志性英语无线电表达：`Copy` / `Box box` / `Understood` 秒回、`Head down, no comment.` 抗压、`Just don't fall for the gamesmanship` 防心理战、`Mega, mega lap.` / `Pure class, mate. Pure class.` 排比夸赞、夺冠时的 `Fantastico` 意式热血感叹，以及 `Better late than never` 式英式冷幽默。
+   - **英文场景检索**：关键词检索器支持英文场景词（`safety car`、`track limits`、`undercut`、`out lap`、`lock-up` 等），按当前场景自动挑最贴切的 2–3 条英文示例注入。
+   - **英文音色播报**：音色预设 `auto` 下自动使用英式低沉男声 `en_GB-northern_english_male`（原调约 119 Hz 男中音）；「实时试一句」的预设场景在英文风格下也自动切换为英文场景。
+   - 同样保留固定 2025 规则基线、逐句合规护栏和直接提问必答；只有触发硬性安全违规纠错时，护栏替换句（中文）优先于语言纯度，实测模型自身在英文模式下会直接用英文给出合规回答。
+
 ### 语音蒸馏与语料处理口径
 - **数据来源**：OpenF1 公开 `team_radio` 接口索引的 F1 官方直播计时域名（`livetiming.formula1.com`）MP3 音频。拉取 2025 全部 24 场正赛与 24 场排位赛中 `driver_number=1`（Verstappen 通道）的片段，并额外拉取同一批 24 站周末的冲刺赛与冲刺排位作为补充，共 60 场会话、168 条 MP3（约 31.7 MB），全部下载成功（远低于 50 GB 下载上限）。
 - **管线**（脚本在 `tools/gp_style/`，可断点复现）：Silero VAD 切人声段 → CAM++ 声纹嵌入余弦聚类区分 GP / Max → 对每个说话人片段分别用本地 faster-whisper 转写 → 人工逐条核读干净 GP 原文 → 提取语速、句长、回应间隔与基频等韵律指标。
@@ -402,7 +409,7 @@ python -m venv .venv
   - 中文男声：`zh_CN-chaowen-medium`（拼音音素模型，配工作区内自包含的 g2pW ONNX 拼音资源与本地 BERT 词表，**无需 PyTorch**，所有模型与分词词表都在 `models/` 下，不在运行时联网下载；实测基频原调约 165 Hz，经 `-2.8` 半音调节后中位基频约 **134 Hz**，接近 GP 实测的 126.5 Hz 男中音）。
   - 英文术语声线：`en_GB-northern_english_male-medium`（英式男声，原调基频约 **119 Hz**，本身就很低沉，用原调朗读 `undercut`、`box box`、`push`、`DRS` 等，避免与中文段音高落差过大或压音高糊辅音）。
 - **音色预设 `tts_voice_profile`**（「设置 → 语音 → 语音播报 → 工程师音色」下拉框，带「试听语音合成」按钮）：
-  - `auto`（默认）：跟随对话风格自动切换——选 GP 风格用 `gp_baritone` 低沉男声；选 GP 原声选段模式时辅助计时播报用清爽男声；切回默认或纯英文原版恢复原版女声（严格保持“原版不变”）。
+  - `auto`（默认）：跟随对话风格自动切换——选 GP 中文风格用 `gp_baritone` 低沉男声；选 GP 纯英文蒸馏风格或 GP 原声选段模式用英式低沉男声（英文原调约 119 Hz）；切回默认或纯英文原版恢复原版女声（严格保持“原版不变”）。
   - `gp_baritone`：任何对话风格都强制使用 GP 风低沉男声。
   - `male_clear`：所有风格用清爽男声（不压音高）。
   - `female_default`：所有风格用原版女声。
@@ -427,6 +434,11 @@ python -m venv .venv
 ---
 
 ## 更新日志
+
+### v1.2.2 — 2026-12-24
+- 新增第五个可切换风格「GP 风格 · 纯英文蒸馏版」（`gp_lambiase_en`）：基于同一批蒸馏语料与实测韵律直接以英文编写规则和英文示例，保留 `Copy / box box / head down, no comment / mega mega lap / mate / Fantastico` 与英式冷幽默；场景检索支持英文关键词；自动使用英式低沉男声播报。
+- `/styles`「实时试一句」预设场景在英文风格下自动切换为英文场景（切回中文风格恢复中文预设）。
+- 全量 **183 passed**，并用真实 DeepSeek API 验证英文 GP 语气、零汉字输出及补油合规拒绝。
 
 ### v1.2.1 — 2026-12-24
 - 新增男声 TTS 与音色预设 `tts_voice_profile`（设置 → 语音 → 工程师音色），默认 `auto` 让 GP 风格自动使用 GP 风低沉男声（`zh_CN-chaowen-medium` + 英式男声 `en_GB-northern_english_male-medium`，按实测 GP 基频校准音高），原版/纯英文原版保持女声不变，也可强制男声或女声。
