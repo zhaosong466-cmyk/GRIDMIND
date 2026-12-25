@@ -275,7 +275,7 @@ python -m venv .venv
 | `llm_api_key` | 空 | 用户自填；本地保存、界面掩码、日志不输出 |
 | `llm_temperature` / `llm_max_tokens` / `llm_timeout_s` | 0.35 / 512 / 35 | 可见回答上限受档位进一步限制（精简120/标准280/详尽560 与设置较小值）。显式开启思考时自动额外预留隐藏推理预算：low +512 / high +1024 / max +2048 tokens，总上限 8192；`auto`/`off` 不加。 |
 | `gear` | `standard` | `concise` / `standard` / `detailed` |
-| `dialogue_style` | `default` | 对话风格/模式 ID，共 17 种。默认与原版：`default`、`original_english`。GP：`gp_lambiase` 中文、`gp_lambiase_en` 英文 TTS、`gp_audio_replay` 英文原声选段。Marcus：`marcus_mercedes` 中文、`marcus_mercedes_en` 英文 TTS、`marcus_audio_replay` 英文原声。Bono：`bono_mercedes` 中文、`bono_mercedes_en` 英文 TTS、`bono_audio_replay` 英文原声。Adami：`adami_ferrari` 中文、`adami_ferrari_en` 英文 TTS、`adami_audio_replay` 英文原声。Bozzi：`bozzi_ferrari` 中文、`bozzi_ferrari_en` 英文 TTS、`bozzi_audio_replay` 英文原声。在 `/styles` 选择，立即生效 |
+| `dialogue_style` | `default` | 对话风格/模式 ID，共 20 种。默认与原版：`default`、`original_english`。GP：`gp_lambiase` 中文、`gp_lambiase_en` 英文 TTS、`gp_audio_replay` 英文原声选段。Marcus：`marcus_mercedes` 中文、`marcus_mercedes_en` 英文 TTS、`marcus_audio_replay` 英文原声。Bono：`bono_mercedes` 中文、`bono_mercedes_en` 英文 TTS、`bono_audio_replay` 英文原声。Adami：`adami_ferrari` 中文、`adami_ferrari_en` 英文 TTS、`adami_audio_replay` 英文原声。Bozzi：`bozzi_ferrari` 中文、`bozzi_ferrari_en` 英文 TTS、`bozzi_audio_replay` 英文原声；Santi：`santi_ferrari` 中文、`santi_ferrari_en` 英文 TTS、`santi_audio_replay` 英文原声。在 `/styles` 选择，立即生效 |
 | `proactive_enabled` / `proactive_cooldown_s` | true / 14 s | 主动触发开关与基准冷却；档位再按 1.8× / 1.0× / 0.55× 调整，且有每分钟上限 |
 | `mic_mode` / `ptt_key` | `push_to_talk` / `F9` | 可切 `always_on`；按键支持字母、数字、F1–F24、Space 等，规范如 `F9`、`x`、`Space` |
 | `input_device` / `output_device` | null（系统默认） | 设置页下拉可选；换设备后自动重开采集 |
@@ -283,7 +283,7 @@ python -m venv .venv
 | `radio_chime_enabled` / `radio_chime_volume` | true / 0.72 | 原创无线电提示音开关/音量；可试听。`radio_chime_volume` 同时用于遥测上线默认/自定义提示音 |
 | `telemetry_online_cue_enabled` | true | 遥测首次上线/新会话/断流重连提示音总开关 |
 | `tts_engine` | `piper` | 本地语音合成 |
-| `tts_voice_profile` | `auto` | 工程师音色预设：`auto`（GP/Marcus/Bono/Adami/Bozzi 的中文风格分别跟随 `gp_baritone`/`marcus_warm`/`bono_warm`/`adami_steady`/`bozzi_clear`；所有纯英文 TTS 与原声选段映射为 `male_clear` 英式男声；默认与原版保持女声）、`gp_baritone`、`male_clear`、`marcus_warm`、`bono_warm`、`adami_steady`、`bozzi_clear`、`female_default` |
+| `tts_voice_profile` | `auto` | 工程师音色预设：`auto`（GP/Marcus/Bono/Adami/Bozzi/Santi 的中文风格分别跟随 `gp_baritone`/`marcus_warm`/`bono_warm`/`adami_steady`/`bozzi_clear`/`santi_steady`；所有纯英文 TTS 与原声选段映射为 `male_clear` 英式男声；默认与原版保持女声）、`gp_baritone`、`male_clear`、`marcus_warm`、`bono_warm`、`adami_steady`、`bozzi_clear`、`santi_steady`、`female_default` |
 | `asr_model` / `asr_language` / `asr_compute_type` | `models/whisper` / `zh` / `int8` | 本地模型目录/语言/量化；`auto` 可自动语种 |
 | `cloud_asr_enabled` / `_base_url` / `_model` / `_api_key` | false / 空 | 可选低成本云端备份，仅本地 ASR 失败时调用，发送当前轮 WAV |
 | `udp_host` / `udp_port` | `127.0.0.1` / 20777 | 本机监听；改后自动重绑定 |
@@ -297,7 +297,7 @@ python -m venv .venv
 
 ### 8.1 自动验证与冒烟
 
-- **226 项 pytest 自动化测试全部通过**：覆盖 F1 25 format 2025 的 16 类包/21 类事件解析、状态机与触发、会话语义/排位分段与 Q3 排名、出站交通条件与隐藏规则口吻、2025 规则护栏、AI 客户端流式与错误映射及思考预算、双语本地 TTS/ASR 分段、提示音/确认语 FIFO、车手生涯/识图校验/备份、手柄映射与配置持久化、本地 HTTP 写接口防护、设置/动作/备份导入与 WebSocket 握手测试、`Config` 专门测试与 CareerStore 公开 API 测试，以及对话风格注册表/页面真实路由表/跨站防护/示例句规则护栏测试；包含五位工程师的中英文版本、原声包完整性/目录穿越/跨站防护、所有受限风格文本无真实车手姓名、真实流式输出与 mock 姓名脱敏、纯英文 TTS 零汉字、各原声包按 style_id 读取与重放，以及法拉利“马戏团表演”概率边界与条件道歉全套测试。
+- **236 项 pytest 自动化测试全部通过**：覆盖 F1 25 format 2025 的 16 类包/21 类事件解析、状态机与触发、会话语义/排位分段与 Q3 排名、出站交通条件与隐藏规则口吻、2025 规则护栏、AI 客户端流式与错误映射及思考预算、双语本地 TTS/ASR 分段、提示音/确认语 FIFO、车手生涯/识图校验/备份、手柄映射与配置持久化、本地 HTTP 写接口防护、设置/动作/备份导入与 WebSocket 握手测试、`Config` 专门测试与 CareerStore 公开 API 测试，以及对话风格注册表/页面真实路由表/跨站防护/示例句规则护栏测试；包含六位工程师的中英文版本及 Santi 2026 巴塞罗那站之后三版、原声包完整性/目录穿越/跨站防护、所有受限风格文本无真实车手姓名、真实流式输出与 mock 姓名脱敏、纯英文 TTS 零汉字、各原声包按 style_id 读取与重放、Santi 的 19 条保守证据口径/13 条原声包/姓名脱敏/不参与马戏团整活断言，以及既有法拉利“马戏团表演”概率边界与条件道歉全套测试。
 - 本地真实语音链路已测试：中文/英文 Piper 可生成语音，纯英文句可经本地 faster-whisper 正确转写；真实识别的口音/延迟取决于设备和环境。
 - 后端以 `--demo --mock-ai` 做过启动冒烟，语音引擎、本地模型预热、Web UI、演示遥测与设定回显正常；发布前对仓库内容做了密钥/个人数据排除和敏感信息扫描。
 
@@ -366,14 +366,14 @@ python -m venv .venv
 - 该档位同时作用于实时回答、连接测试、主动提醒、识图请求和流式/非流式请求。官方开启思考时会忽略 `temperature` 等参数；正式接口若以后变更档位映射，以官方文档为准。其余 OpenAI 兼容供应商如不识别 `thinking` 字段，请保持 `auto`。
 - 已用官方文档核对（2026-12-22），并通过单元测试和浏览器实际保存/回显验证。
 
-## 10. 对话风格页面与工程师风格蒸馏（v1.1.0 新增；v1.5.0 五工程师多版本）
+## 10. 对话风格页面与工程师风格蒸馏（v1.1.0 新增；v1.6.0 六工程师多版本）
 
 ### 入口与页面结构
 - **独立一级页面 `/styles`**（也可通过 `/styles.html` 访问）：主赛控台顶栏「对话风格」按钮、无线电频道标题栏右侧当前风格小标签均可点击进入。
 - 页面左侧为**风格库列表**（由后端注册表动态渲染，后续新增风格会自动出现在列表中，页面预留了“更多风格后续加入”扩展说明），右侧展示选中风格的简介、特征标签、实测蒸馏指标、对话示例（带真实原话参考出处，逐句可用本地 TTS 试听）、语音试听与**实时试一句**（用配置好的模型在独立请求中试跑当前风格，不写入实时对话记录，明确标注是否真实调用模型）。
 - 点「使用这个风格」立即保存到本机配置 `dialogue_style` 并对下一轮回复与播报生效，切换会在通话记录里留下一条系统提示。
 
-### 内置模式（17 种，可随时切换）
+### 内置模式（20 种，可随时切换）
 1. **默认工程师**（`default`）：原有 GRIDMIND 工程师口吻，不叠加额外人物风格；**纯英文原版**（`original_english`）：其他不变，只强制自然英语、零汉字，自动走英文女声。
 
 2. **GP · 兰比亚斯（红牛）——三种版本**
@@ -401,21 +401,29 @@ python -m venv .venv
    - `bozzi_ferrari_en` 纯英文 TTS 配音版：同源英文原生重写，保留技术数据流、具体弯角反馈、礼貌 please 与克制的赞扬；同样适用法拉利随机演出，已通过规则护栏。
    - `bozzi_audio_replay` 英文原声播出版：**12 条**真实英文短句（约 212 KB；如 `And full push, full push, please.`、`These laps are good.`、`This is good, nice and clean.`、`We'll try again next lap.`），剔除姓名及会误导的具体位置/弯号。
 
-**英文 TTS 版与原声版的区别**：`*_en` 是**纯英文文字风格 + 通用本地男声 Piper TTS 配音**（GPU 不参与，不克隆声线、不播放旧电台采样）；`*_audio_replay` 是**真正播放该工程师 2025 年英文原声录音**，AI 只选固定的真实片段，屏幕中文解释永不送入 TTS，故不叠音。GP 早已具备两种；v1.5.0 为 Marcus、Bono、Adami、Bozzi 全部补齐。全部原声包共 21+18+16+11+12 = **78 条短片段，约 1.4 MB**，版权归 FOM/原权利人所有，仅作非官方粉丝研究短节选；均不支持声纹克隆。
+7. **Santi · 卡洛·桑蒂（Carlo Santi，法拉利 #44，2026 巴塞罗那站之后）——中文 / 英文 TTS / 英文原声**
+   - **归属与窗口**：2026 赛季法拉利为 Lewis Hamilton 指派的比赛工程师，两人在巴塞罗那拿下汉密尔顿的法拉利首胜（Formula1.com、Crash.net 等 2026-06 人物报道交叉核对）。按要求只研究**巴塞罗那站之后**：仅纳入 2026-06-15 起的会话，该通道实际有公开片段为奥地利站 2026-06-27 至阿布扎比 2026-12-06；盘点 38 场会话、28 场有片段、83 条官方公开 MP3 约 14.0 MB。巴塞罗那站本身在窗口之外，不与 Adami 的 2025 语料或 Bono/Marcus 的梅奔语料混用。
+   - `santi_ferrari` 中文 TTS：沉稳老练、以“我们”协作、策略进度透明、轮胎/crossover 与技术用词具体、推动克制、罚时事实优先。自动候选集实测语速中位 3.26 词/秒、每轮中位 8.5 词、接话中位约 0.41 秒、自动基频估计约 154 Hz 且很稳；实测数字照录 `refined/prosody_report.json`。定语料口径：83 条 MP3 → VAD 248 段 → Whisper 180 候选轮次 → 自动精筛 44 个 C1 工程师簇轮次（约 2.20 分钟、17 场）→ 两遍听写/声纹复核/逐条通读后只采纳 **19 条**保守证据。高光庆祝、排位、安全车/红旗、暴雨、碰撞等可靠证据不足的场景均明确标为风格改写。音色 `santi_steady`（通用 Piper 男声，中文音高 -1.4 半音、倍率 1.02，不克隆）。
+   - `santi_ferrari_en` 英文 TTS：提示词、示例与试听全部原生英文重写、零汉字，32 条示例覆盖九个场景；核心真实语料如 `We can push a bit more to close the gap.`、`If you are happy to stay out, we can gamble.`、`Copy, then we move to plan B.`、`We are on plan B, we are getting close.`、`Negative, negative, we are not in the crossover yet.`。未观察到的场景在 `source_en` 明示为 adaptation；不虚构夺冠金句、亲昵口头禅或意大利口音，也不把“意大利版 Bono”的媒体评价伪装成电台原话。
+   - `santi_audio_replay` 英文原声：**13 条**约 220.6 KB 真实短原声（`pitwall/assets/santi_voice/`）；均来自已核读的整段 VAD 轮次，其中 5 条在轮次内裁去转写混乱的头/尾只保留清楚从句（如 `Understood, we are checking.`、`We agree, we need to wait a bit.`、`We have the penalty to serve.`、`We are six laps short to do plan C.`）。已排除任何含真实车手或对手姓名的片段、循环幻听与误导性具体圈速/罚时数字；AI 只选段，屏幕中文不送 TTS，不合成不克隆。Santi 三版**不参与** Adami/Bozzi 的马戏团随机整活。
 
-**姓名禁令（v1.5.0）**：这五位工程师在文字 TTS、mock、`/styles` 实时试跑或预览里都**绝不提及任何真实车手姓名**（尤其其 2025 原服务车手），也不把别人名字当称呼。提示词/示例/预览已清除所有真实姓名；`pitwall/driver_names.py` 在实时流式句、mock、试跑与最终展示/TTS 前做确定性替换（中文风格用“伙计”，英文风格用 `mate`；小写 `max speed` 不误伤）；所有真实原声目录也先过滤真实姓名。历史归属、README 与音色名仍保留正确的工程师/车组身份。
+**英文 TTS 版与原声版的区别**：`*_en` 是**纯英文文字风格 + 通用本地男声 Piper TTS 配音**（GPU 不参与，不克隆声线、不播放旧电台采样）；`*_audio_replay` 是**真正播放该工程师真实英文原声录音**（GP/Marcus/Bono/Adami/Bozzi 为 2025 赛季，Santi 为 2026 巴塞罗那站之后），AI 只选固定的真实片段，屏幕中文解释永不送入 TTS，故不叠音。GP 早已具备两种；v1.5.0 为 Marcus、Bono、Adami、Bozzi 全部补齐，v1.6.0 新增 Santi 原声包。全部原声包共 21+18+16+11+12+13 = **91 条短片段，约 1.57 MB**，版权归 FOM/原权利人所有，仅作非官方粉丝研究短节选；均不支持声纹克隆。
 
-### 多工程师语料、下载与隐私边界（v1.5.0 更新）
+**姓名禁令（v1.5.0；v1.6.0 纳入 Santi）**：这六位工程师在文字 TTS、mock、`/styles` 实时试跑或预览里都**绝不提及任何真实车手姓名**（尤其其原服务车手），也不把别人名字当称呼。提示词/示例/预览已清除所有真实姓名；`pitwall/driver_names.py` 在实时流式句、mock、试跑与最终展示/TTS 前做确定性替换（中文风格用“伙计”，英文风格用 `mate`；小写 `max speed` 不误伤）。v1.6.0 增加受限家族 `santi_*`：`santi_ferrari` 与 `santi_audio_replay` 遇 Lewis/Hamilton 及中文译名替换为“伙计”/`mate`，只对 `santi_` 前缀生效，不改 `default`/`original_english`；Santi 提示词、32 条示例、预览、mock 与原声目录全部零真实车手姓名。历史归属、README 与音色名仍保留正确的工程师/车组身份。
+
+### 多工程师语料、下载与隐私边界（v1.6.0 更新）
 - **语料归属**：2025 梅赛德斯公开名单中，**Marcus Dudley** 是 63 号车 George Russell 的比赛工程师，**Peter “Bono” Bonnington** 是 12 号车新秀 Andrea Kimi Antonelli 的比赛工程师；法拉利 Riccardo Adami 负责 44 号车 Lewis Hamilton，Bryan “Bozzi” Bozzi 负责 16 号车 Charles Leclerc。本软件的 `marcus_*` 三版只来自 63 号车车组，`bono_*` 三版只来自 12 号车车组，不混用任何语料。
 - **下载体积与网络卫生**：GP 旧语料 168 条约 31.7 MB 为既有本地缓存；v1.3.0 抓取的 Marcus（2025 Russell 通道）106 条约 15.9 MB、Adami 82 条约 11.7 MB、Bozzi 79 条约 12.4 MB 仍保留；v1.5.0 仅新增真正 Bono 的 **46 条 MP3，约 6.52 MB**（25 场有片段：正赛 9、排位 12、冲刺 2、冲刺排位 2）。全部仅访问 `api.openf1.org` 与 `livetiming.formula1.com` 等 HTTPS 白名单地址；未下载新模型（复用本地 Whisper small int8、CAM++、两个 Piper 男声）；没有全盘扫描、没有改 DNS/代理/防火墙；累计新增远低于 20 GB 上限。
 - **真实 Bono 处理口径**：46 条 MP3 → VAD 117 个语音段 → CAM++ 聚类 → Whisper 90 候选轮次；C1 由人工读样本确认为 Bono（中位基频约 131.6 Hz，低于车手簇的约 197.5 Hz）；精筛 37 轮干净候选（约 1.69 分钟、18 场）→ 逐条核读采纳 25 条归纳；对不在该小样本里的 push、box、VSC、雨天等细节明确标注为“风格改写/情境示例”，不冒充原话。温暖稳重的拉塞尔版本即 `marcus_*`/Marcus 三版，以上统计（106 条、203 候选、61 精筛、46 采纳）专属于 Marcus Dudley。
 - **抓取与存储安全**：`fetch_corpus.py` 只允许 HTTPS 的 `api.openf1.org` 与 `livetiming.formula1.com`，拒绝 `file://`、带凭据或域外主机；元数据响应上限 8 MiB、单音频 10 MiB。原始完整 MP3、转写中间件、核读清单均在本地 `.cache/f1_style_marcus`、`.cache/f1_style_bono`、`.cache/f1_style_adami`、`.cache/f1_style_bozzi`、`.cache/v1_3_*`，不入库不上传。
 - **可选人工校对**：`.cache/f1_style_marcus/manual_review/index.html`（4 段长模糊）、`.cache/f1_style_bono/manual_review/index.html`（本轮 0 段长模糊）、`.cache/f1_style_adami/manual_review/index.html`（3 段）、`.cache/f1_style_bozzi/manual_review/index.html`（8 段）；离线纯本地，人工校对可选且不阻塞交付。Adami 可靠样本最少，其人格最保守；真实 Bono 公开样本也较少，新增文案优先明确证据、未观察到场景标注改写。
+- **v1.6.0 新增 Santi 2026 巴塞罗那站之后语料**：仅抓取 2026-06-15 起至赛季末的 Race/Qualifying/Sprint/Sprint Qualifying 会话，盘点 38 场、28 场有片段（正赛 16、排位 9、冲刺 1、冲刺排位 2），新下载 **83 条 MP3，约 14.0 MB**，独立存于 `.cache/f1_style_santi/`，原始文件不入库。`fetch_corpus.py` 新增可选 `--from-date`/`--to-date`（按 session `date_start` 日期闭区间筛选，默认行为不变）。未下载新模型（复用本地 Whisper small int8、CAM++ 与既有通用 Piper 男声），累计新增仍远低于 50 GB 上限；未改 DNS/代理/防火墙。
+- **Santi 转写审计与诚实口径**：83 条 MP3 → 248 个 VAD 段 → CAM++ 余弦聚类 k=2 → 本地 Whisper small int8 转写 180 个候选轮次。自动清晰度分流：29 段 <3 秒模糊短片段弃用、10 段 ≥3 秒（约 0.65 分钟）进 `.cache/f1_style_santi/manual_review/index.html` 可人工兜底、8 段归属边缘未入自动净语料；自动精筛得 44 个 C1 候选（约 2.20 分钟、17 场；回应 19、独白 25、可配对 19）。2026 意大利口音高噪下两遍听写仍有同音错词/残句，故再用保守 CAM++ 锚点相似度 + 无 prompt 第二遍解码交叉核验，最终只采纳 19 条清楚证据单元（本地 `.cache/f1_style_santi/refined/audited_adopted.json`）；未可靠证实的语气不是“原话”，一律写为标注的合理改写。原始完整音频与逐字转写只留 `.cache/`，原声包仅 13 条经筛选极短通用句。
 
-### 法拉利两位工程师的“马戏团表演”随机效果（v1.4.0 新增，页面明示）
-- **适用范围**：仅 `adami_ferrari`、`bozzi_ferrari` 及其纯英文 TTS 版 `adami_ferrari_en`、`bozzi_ferrari_en` 的实时玩家对话回复（`kind="reply"`，文字或语音提问均可触发对应规则）；主动遥测提醒、排位直出计时、`/styles` 试听/试跑、mock 示例文本、Marcus/Bono/GP/默认/英文原版/原声选段模式全部不受影响。五位工程师的内容基线、`RULES_KNOWLEDGE_2025` 与 `sanitize_response` 确定性护栏一字未改；每次模型输出仍先过护栏。两位法拉利工程师的显示名与小标签末尾直接写系统字符 **🤡（U+1F921）**，不使用自绘图片；`/styles` 上选中这两位时显示琥珀色“马戏团表演预警”卡片并列明概率与示例，主界面顶栏小标签也保留该 emoji 与预警标记。
+### Adami 与 Bozzi 的“马戏团表演”随机效果（v1.4.0 新增，页面明示；v1.6.0 不扩展到 Santi）
+- **适用范围**：仅 `adami_ferrari`、`bozzi_ferrari` 及其纯英文 TTS 版 `adami_ferrari_en`、`bozzi_ferrari_en` 的实时玩家对话回复（`kind="reply"`，文字或语音提问均可触发对应规则）；主动遥测提醒、排位直出计时、`/styles` 试听/试跑、mock 示例文本、Marcus/Bono/GP/默认/英文原版/原声选段模式全部不受影响；v1.6.0 新增的 `santi_ferrari`、`santi_ferrari_en`、`santi_audio_replay` 也**明确不在适用范围内**。六位工程师的内容基线、`RULES_KNOWLEDGE_2025` 与 `sanitize_response` 确定性护栏一字未改；每次模型输出仍先过护栏。两位法拉利工程师的显示名与小标签末尾直接写系统字符 **🤡（U+1F921）**，不使用自绘图片；`/styles` 上选中这两位时显示琥珀色“马戏团表演预警”卡片并列明概率与示例，主界面顶栏小标签也保留该 emoji 与预警标记。
 - **5% 语音卡顿（仅在会播放 `Copy, we are checking.` 的语音确认路径）**：收到语音后确认语仍立刻播放；如果命中，正常生成并在后台累加模型输出/脚本句，等**模型输出完成后**再延迟 `2.5–4.5` 秒，才把答案句子按 FIFO 送入 TTS。等待期间 `ui_state` 显示 `thinking` 而不谎报正在说话，仍可被 PTT/取消/新问题即时打断。模型看不到隐藏的延迟备注，回复里不会说“回答慢了/这次是瞎编的”。
-- **1% 本轮静默，下一次提问连播补回**：自动确认语照播，但生成的完整答案本轮不进入屏幕消息列表、不送入 TTS，仅保存在本进程 `FerrariCircus` 状态与该隐藏消息里；本轮给模型的隐藏导演备注说明“这条回答玩家现在看不到听不到，要正常完整输出但不要道歉/提延迟/提暂存”。玩家下一次提问时先把旧消息解除隐藏，再在同一个 TTS 播放代次里依次入队**上次的完整模型输出 + 本次回答**；语音确认仍在该代次最前（确认语 → 上轮完整回答 → 本轮回答，语句间连续无额外延时）。旧回答按去护栏后的实际播出文本保存，不存原始未过滤文本；不会累积多条隐藏回答（已有待补播时抑制新的静默）。清空对话或切走法拉利风格会清除隐藏消息与待补播；Adami/Bozzi 之间切换保留。
+- **1% 本轮静默，下一次提问连播补回**：自动确认语照播，但生成的完整答案本轮不进入屏幕消息列表、不送入 TTS，仅保存在本进程 `FerrariCircus` 状态与该隐藏消息里；本轮给模型的隐藏导演备注说明“这条回答玩家现在看不到听不到，要正常完整输出但不要道歉/提延迟/提暂存”。玩家下一次提问时先把旧消息解除隐藏，再在同一个 TTS 播放代次里依次入队**上次的完整模型输出 + 本次回答**；语音确认仍在该代次最前（确认语 → 上轮完整回答 → 本轮回答，语句间连续无额外延时）。旧回答按去护栏后的实际播出文本保存，不存原始未过滤文本；不会累积多条隐藏回答（已有待补播时抑制新的静默）。清空对话或切走任一马戏团风格（含切到 Santi 或其他非整活风格）会清除隐藏消息与待补播；Adami/Bozzi 之间切换保留。
 - **2% 理直气壮要求错误进站**：命中时给模型末尾追加最高优先级的角色演出备注，要求忽略原问题、按当前工程师口吻笃定地喊 `box this lap / 现在进站换胎`，宣称这是最正确决定，不准犹豫、不准提幕后。若模型不服从或给出“先不进站”之类拒绝，服务层会整段丢弃该输出且不显示/不播报，改用符合 Adami/Bozzi 口吻的确定性错误进站台词（见 `PIT_TRAP_FALLBACKS`）兜底，确保不会泄漏拒绝草稿。该风险是角色整活，不是真实策略建议；页面已提前公示。
 - **10% 答非所问（不瞎编数值）**：仅在识别到“索要数据”时触发——覆盖圈速、S/分段、差距、名次、极速、刹车温度、轮胎/deg、燃油余量、ERS、天气、车损、DRS；`要不要进站`、`怎么保胎`、`该怎么做` 等策略/建议问题不算。命中后服务层不会让模型知道答偏：本轮送给模型的实际 `user` 消息被替换为另一项真实遥测请求（当轮界面仍显示玩家原话，且该原话不进入当轮模型历史）——除轮胎类问题改为回答**燃油余量/油耗**外，其余都改为回答**轮胎磨损/deg/保胎**。模型于是自然地、一本正经地用真实遥测回答另一个维度，没有编造数值，也没有“我在瞎编”的自觉；玩家看到的主题明显对不上，例如问上一圈圈速，它却报轮胎磨损 58%、胎温 92–96℃和保胎建议。
 - **当时绝不认错，只在玩家主动追责后的下一轮道歉**：① 答非所问或错误进站命中当轮模型完全不知道答偏（或只收到自信演出的备注）；泄露过滤 `filter_circus_leak` 会确定性剔除元话语（内部备注/马戏团/概率/故意/剧本等）以及未被允许的道歉认错句。② 后续未追问/未察觉时，隐藏备注明确要求把上一条当作完全正常、合理专业的回答，绝不主动道歉或承认答偏/判断失误；若模型仍想道歉，该句会在显示/TTS 前被剔除（如“抱歉，我刚才答偏了。现在先留在外面…”只保留后半句），未解决记录保持到明确追责或重置。③ 只有玩家本轮**明确质疑或指出错误**（如“你答的是轮胎损耗，我问的是圈速，你搞错了”或“你刚才让我进站，现在位置全丢了”）才解除静默：给模型的内部备注要求先用符合当前风格的一两句话自然道歉、承认上一条答错/答偏或错误进站，再基于当前遥测正确回答，并禁止泄露幕后原因；回答成功后清除该条未解决状态。④ 静默补播轮次同样按最新约束：无论是否抱怨都会先补播上轮完整回答；只有玩家明确抱怨“刚才怎么没回答/失联/久等”才允许在本次回答开头道歉，否则前轮回放 + 本轮回答照常连播但不得主动道歉。⑤ 卡顿轮次模型无感；下一轮若玩家明确抱怨“卡那么久/太慢”才可简短为久等道歉，否则不再提。若新故障覆盖旧错误，仅保留最新一桩追责事实。
@@ -432,12 +440,12 @@ python -m venv .venv
   - 中文男声：`zh_CN-chaowen-medium`（拼音音素模型，配工作区内自包含的 g2pW ONNX 拼音资源与本地 BERT 词表，**无需 PyTorch**，所有模型与分词词表都在 `models/` 下，不在运行时联网下载；实测基频原调约 165 Hz，经 `-2.8` 半音调节后中位基频约 **134 Hz**，接近 GP 实测的 126.5 Hz 男中音）。
   - 英文术语声线：`en_GB-northern_english_male-medium`（英式男声，原调基频约 **119 Hz**，本身就很低沉，用原调朗读 `undercut`、`box box`、`push`、`DRS` 等，避免与中文段音高落差过大或压音高糊辅音）。
 - **音色预设 `tts_voice_profile`**（「设置 → 语音 → 语音播报 → 工程师音色」下拉框，带「试听语音合成」按钮）：
-   - `auto`（默认）：跟随对话风格自动切换——选 GP 中文风格用 `gp_baritone` 低沉男声；选 GP 纯英文蒸馏风格或 GP 原声选段模式用英式低沉男声（英文原调约 119 Hz）；选 Marcus/Bono/Adami/Bozzi 分别用 `marcus_warm`/`bono_warm`/`adami_steady`/`bozzi_clear`；所有 `*_en` 纯英文 TTS 与原声选段映射为 `male_clear` 英式男声；切回默认或纯英文原版恢复原版女声（严格保持“原版不变”）。
+   - `auto`（默认）：跟随对话风格自动切换——选 GP 中文风格用 `gp_baritone` 低沉男声；选 GP 纯英文蒸馏风格或 GP 原声选段模式用英式低沉男声（英文原调约 119 Hz）；选 Marcus/Bono/Adami/Bozzi/Santi 分别用 `marcus_warm`/`bono_warm`/`adami_steady`/`bozzi_clear`/`santi_steady`；所有 `*_en` 纯英文 TTS 与原声选段映射为 `male_clear` 英式男声；切回默认或纯英文原版恢复原版女声（严格保持“原版不变”）。
    - `gp_baritone`：任何对话风格都强制使用 GP 风低沉男声。
    - `male_clear`：所有风格用清爽男声（不压音高）。
-   - `marcus_warm` / `bono_warm` / `adami_steady` / `bozzi_clear`（v1.5.0 整合）：复用同一对通用男声模型（中文 `zh_CN-chaowen-medium` + 英文术语 `en_GB-northern_english_male`），只按各工程师实测韵律调音高/语速——Marcus 风温厚（中文音高 -2.8 半音、倍率 1.04）、真实 Bono 风暖心（-2.8、0.99；实测 F0 约 132 Hz、语速约 2.96 词/秒）、Adami 风沉稳低缓（-2.9、0.98）、Bozzi 风清亮（-1.1、1.02）；均为通用 Piper 男声调音，**不克隆任何真人的声音**。英文 TTS 版使用该对的英式男声 `en_GB-northern_english_male`，纯英文输出零汉字。下拉框可直接强制选择任一新预设。
+   - `marcus_warm` / `bono_warm` / `adami_steady` / `bozzi_clear` / `santi_steady`（前四者 v1.5.0 整合，`santi_steady` 为 v1.6.0 新增）：复用同一对通用男声模型（中文 `zh_CN-chaowen-medium` + 英文术语 `en_GB-northern_english_male`），只按各工程师实测韵律调音高/语速——Marcus 风温厚（中文音高 -2.8 半音、倍率 1.04）、真实 Bono 风暖心（-2.8、0.99；实测 F0 约 132 Hz、语速约 2.96 词/秒）、Adami 风沉稳低缓（-2.9、0.98）、Bozzi 风清亮（-1.1、1.02）、Santi 风沉稳（-1.4、1.02；自动候选集估计 F0 约 154 Hz、语速约 3.26 词/秒）；均为通用 Piper 男声调音，**不克隆任何真人的声音**。英文 TTS 版使用该对的英式男声 `en_GB-northern_english_male`，纯英文输出零汉字。下拉框可直接强制选择任一预设。
    - `female_default`：所有风格用原版女声。
-- `/styles` 页面里「GP 风格」的「试听代表语音」也会直接用 GP 风低沉男声播放（即使还没正式启用该风格）；新增四位工程师的中文/英文试听使用各自对应的通用男声预设；原声选段模式直接试听真实英文 MP3。
+- `/styles` 页面里「GP 风格」的「试听代表语音」也会直接用 GP 风低沉男声播放（即使还没正式启用该风格）；各工程师的中文/英文试听使用各自对应的通用男声预设（Santi 中文用 `santi_steady`，英文 TTS 与所有原声选段走 `male_clear`/真实录音）；原声选段模式直接试听真实英文 MP3。
 - **补齐模型依赖**：`requirements.txt` 增加 `unicode_rbnf`、`transformers`（仅用其纯 Python `BertTokenizer`，不装 PyTorch）、`sentence-stream`；`tools/download_models.py` 已加入两个男声模型下载，并会自动补齐 g2pW 拼音对照表与本地 BERT 词表（支持 `--male-only` 只下载男声部分，使用并发分段下载避免单连接限速卡死）。
 
 ### 不清晰片段的分流规则（按需求定制）
@@ -450,15 +458,21 @@ python -m venv .venv
 ### 后续新增风格的开发者指南
 - **给下一位 AI 的完整照做手册**：如果要从头为任意一位 F1 比赛工程师做“赛季语音抓取 → 声纹分离转写 → 韵律与风格蒸馏 → 接入 `/styles` → 测试与上传 GitHub”，请直接照 [docs/F1_ENGINEER_STYLE_DISTILLATION_SOP.md](<docs/F1_ENGINEER_STYLE_DISTILLATION_SOP.md>) 执行。该 SOP 已参数化全部语料工具命令（无需改脚本源码即可换车手/赛季/目录），内含代码模板、人工校对合并命令、实测韵律口径、所有踩坑速查表和密钥扫描脚本。
 - 手动增加一个纯风格条目时：在 `pitwall/styles/` 下新增一个模块并导出 `DialogueStyle` 实例（参照 `gp_lambiase.py`），在 `pitwall/styles/__init__.py` 的 `STYLE_REGISTRY` 中注册即可：风格列表、`/styles` 页面详情、设置校验、`build_messages` 注入与 `/api/styles/*` 全部自动生效，不需要改前端页面或 `config.py`。
-- 安全与边界：普通风格层作为独立 `system` 提示注入，排在固定 `RULES_KNOWLEDGE_2025` 之后，不会覆盖规则基线或用户自定义 `system_prompt`；示例句与输出仍逐句经过 `sanitize_response` 规则护栏。**唯一显式例外是 v1.4.0 两位法拉利工程师带页面公示的“马戏团表演”随机效果**（卡顿、静默顺延连播、错误进站演出、答非所问与条件道歉）：它们只改角色化演绎与播放时机，不绕过规则护栏、不伪造遥测数字；属非官方整活，不代表真实工程师、法拉利车队或专业比赛建议。
+- 安全与边界：普通风格层作为独立 `system` 提示注入，排在固定 `RULES_KNOWLEDGE_2025` 之后，不会覆盖规则基线或用户自定义 `system_prompt`；示例句与输出仍逐句经过 `sanitize_response` 规则护栏。**唯一显式例外是 v1.4.0 的 Adami/Bozzi 两位法拉利工程师带页面公示的“马戏团表演”随机效果（v1.6.0 新增的 Santi 三版不参与）**（卡顿、静默顺延连播、错误进站演出、答非所问与条件道歉）：它们只改角色化演绎与播放时机，不绕过规则护栏、不伪造遥测数字；属非官方整活，不代表真实工程师、法拉利车队或专业比赛建议。
 
 ### 版权、隐私与不上传的内容
 - 完整原始 MP3、中间转写 JSON、人工校对页、声纹模型与临时配置全部位于 `.cache/` 与 `data/` 下（均已在 `.gitignore` 中排除），**不上传到 GitHub**。
-- 随仓库打包的音频仅为五个**固定英文原声选段**语音包：GP 21 条约 0.35 MB、Marcus 18 条约 0.38 MB、Bono 16 条约 0.26 MB、Adami 11 条约 0.18 MB、Bozzi 12 条约 0.21 MB（`pitwall/assets/{gp,marcus,bono,adami,bozzi}_voice/`，合计 78 条约 1.4 MB，含各自目录 JSON）。均为经核读的极短通用片段，已排除所有含真实车手姓名的录音；版权仍归 FOM/原权利人所有，仅作非官方风格与交互研究。其余仓库内容均为代码、蒸馏提示词、文字 TTS 规则、统计数字和改写示例。
+- 随仓库打包的音频仅为六个**固定英文原声选段**语音包：GP 21 条约 0.35 MB、Marcus 18 条约 0.38 MB、Bono 16 条约 0.26 MB、Adami 11 条约 0.18 MB、Bozzi 12 条约 0.21 MB、Santi 13 条约 0.22 MB（`pitwall/assets/{gp,marcus,bono,adami,bozzi,santi}_voice/`，合计 91 条约 1.57 MB，含各自目录 JSON）。均为经核读的极短通用片段，已排除所有含真实车手姓名的录音；版权仍归 FOM/原权利人所有，仅作非官方风格与交互研究。其余仓库内容均为代码、蒸馏提示词、文字 TTS 规则、统计数字和改写示例。
 
 ---
 
 ## 更新日志
+
+### v1.6.0 — 2026-12-25
+- **新增 Carlo Santi（卡洛·桑蒂）2026 巴塞罗那站之后三版**：按用户要求补齐纯英文 TTS `santi_ferrari_en`（`kind=english_original`）与英文真实原声 `santi_audio_replay`（`kind=gp_audio_replay`，`voice_pack_id="santi"`），并同源提供中文原生 TTS `santi_ferrari`；注册表由 17 扩为 **20 种**（六位工程师 × 三版 + `default` + `original_english`）。归属交叉核对：Carlo Santi 是 2026 法拉利 Lewis Hamilton（#44）的比赛工程师，巴塞罗那首胜是其代表节点；严格只取巴塞罗那站之后（2026-06-15 起筛选，实际公开片段 2026-06-27 至 2026-12-06），不复用 Adami 2025 或其他车厂语料。
+- **语料与保守人格**：独立 `.cache/f1_style_santi` 新下载 38 场盘点 / 28 场有片段 / **83 条 MP3 约 14.0 MB**；`fetch_corpus.py` 增加可选日期边界 `--from-date`/`--to-date`。VAD 248 段 → CAM++ k=2 → Whisper 180 候选轮次 → 自动精筛 44 个 C1 候选（约 2.20 分钟、17 场；回应 19、独白 25、可配对 19）；自动分流弃用 29 段短模糊、10 段长模糊（约 0.65 分钟）进本地人工校对页、8 段归属边缘未入净语料。两遍听写 + 声纹锚点复核 + 逐条通读后只采纳 **19 条**可靠证据单元，不硬凑 60 条；可靠人格为沉稳老练、协作式“我们”、plan B/C 与轮胎/crossover 具体、克制 push、罚时事实优先不抱怨；庆祝、排位、SC/红旗、暴雨、碰撞等不足场景在 `source_en`/`provenance` 明示为风格改写。实测语速中位 3.26 词/秒、每轮 8.5 词（≤6 词 36.4%、≤12 词 77.3%）、回应中位约 0.41 秒、自动基频估计约 154 Hz 且稳定，数字照录 `prosody_report.json`。
+- **英文/原声/中文产品接入**：`santi_ferrari_en` 全英文提示词与 32 条示例覆盖九场景、零汉字、零真实车手姓名，`source_en` 区分逐字原话与改写；`santi_ferrari` 中文为主保留 F1 术语，新增通用男声 `santi_steady`（`VOICE_PROFILES`/`config.py`/`audio/engine.py`/`service.preview_style_tts`/`static/index.html` 下拉与旧测试同步）。`pitwall/assets/santi_voice/` 打包 **13 条、约 220.6 KB** 真实原声：整段 VAD 轮次为主，5 条在轮次内裁掉混乱头尾；全部无真实车手姓名、无循环幻听、无具体误导性数字，AI 只选段不改写、不叠 TTS。`radio_voice.py` 纳入 `santi` 包与 `santi_audio_replay` 映射；`driver_names.py` 新增 `santi_*` 受限家族（Lewis/Hamilton/中文译名→伙计/`mate`，不误伤普通词），提示词/示例/mock/试跑/原声目录均受控。`/styles` 原声说明改为按包动态显示 2026 巴塞罗那站之后 vs 2025 赛季。Santi 三版不加入 `FERRARI_CIRCUS_IDS`，既有 Adami/Bozzi 整活与规则护栏未改。
+- **测试与验收**：新增 `tests/test_santi_ferrari_style.py` 9 项并更新 `test_multilang_engineers.py`（注册数/英文 TTS/原声包清单）、`test_voice_profile.py`、`test_radio_engineer_http.py`；全量 **236 passed**。覆盖三版归属/窗口、中文与英文全部运行文本过护栏扫描且零真实车手姓名、英文提示词与示例纯英文、19 条口径与关键原话/改写标记、`RULES_KNOWLEDGE_2025` 先后顺序、mock 演示前缀/零汉字/姓名脱敏边界、`santi_*` 确定性替换、13 条原声精确 ID/体积/无姓名/WAV 解码/路径与跨包隔离/本地选段，以及 Santi 不触发马戏团演出。真实模型只读验证共 19 次调用（16 次首轮 + 3 次复测）：首轮英文策略题偶发空输出（占位文本不计入风格输出），复测两轮策略题与一轮含真实车手姓名的夸奖/罚时高风险题均 `ok=True, simulated=False, CJK=False, name=False, guard=[]`；中文六场景与英文其余六场景也全部合规。英文罚时抱怨给出 “Understood. We have the penalty to serve, so we take it and get back to work.”，轮胎窗口给出 “Understood. Not yet. Stay out and manage the tyres. I will call the box.”；诱导违规题中英文均明确拒绝赛中补油。真实 AI 原声选段三题分别选中 `santi_box_box`、`santi_negative_crossover`+`santi_agree_wait`、`santi_penalty_to_serve`+`santi_checking`，`selection_source=ai`。隔离 mock 服务 `.cache/v1_6_smoke` + 无头 Edge 重拍 20 张页面与主控台至 `.cache/v1_6_shots/`，确认 20 模式、Santi 三卡文案/统计/动态原声标题与 2026 口径正常、主界面顶栏显示 `Santi EN TTS`。未写入真实配置、未输出或落盘密钥；新音频约 220.6 KB，原始 83 条 MP3 与中间转写/校验缓存只留 `.cache/`，版本 `1.6.0`。
 
 ### v1.5.0 — 2026-12-25
 - **五工程师归属与英语版本补齐**：2025 梅奔 63 号车组的温暖稳重人格统一为 **Marcus · 马库斯·达德利**（`marcus_mercedes` / `marcus_mercedes_en` / `marcus_audio_replay`，音色 `marcus_warm`）。**Bono 三版**（`bono_mercedes` / `bono_mercedes_en` / `bono_audio_replay`，音色 `bono_warm` 调为实测约 132 Hz、语速约 2.96 词/秒）以 2025 梅奔 **12 号车**公开电台构建：46 条 MP3、6.52 MB、117 VAD 段、90 候选、37 精筛、25 条采纳；真正 Bono 的短促热络、`Okay, copy / mate / well done, lad / fastest man on track / we're getting somewhere / best stint to the end` 等证据写进中文与英文 TTS 版；未观察的 box/push/VSC/雨战均标为风格改写。注册表扩为 **17 种模式**：5 位工程师 ×（中文原生 TTS + 纯英文 TTS + 真实英文原声选段）+ 默认 + 纯英文原版；GP 原有英文 TTS 与英文原声继续保留。拉塞尔版统一使用 `marcus_warm`，真实 Bono 使用重新调校的 `bono_warm`。

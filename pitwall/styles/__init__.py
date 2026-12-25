@@ -27,11 +27,14 @@ from .gp_lambiase_en import GP_LAMBIASE_EN_STYLE
 from .marcus_mercedes import MARCUS_MERCEDES_STYLE
 from .marcus_mercedes_en import MARCUS_MERCEDES_EN_STYLE
 from .original_english import ORIGINAL_ENGLISH_STYLE
+from .santi_ferrari import SANTI_FERRARI_STYLE
+from .santi_ferrari_en import SANTI_FERRARI_EN_STYLE
 from .radio_replays import (
     ADAMI_AUDIO_REPLAY_STYLE,
     BONO_AUDIO_REPLAY_STYLE,
     BOZZI_AUDIO_REPLAY_STYLE,
     MARCUS_AUDIO_REPLAY_STYLE,
+    SANTI_AUDIO_REPLAY_STYLE,
 )
 
 DEFAULT_STYLE_ID = "default"
@@ -54,6 +57,9 @@ STYLE_REGISTRY: dict[str, DialogueStyle] = {
         BOZZI_FERRARI_STYLE,
         BOZZI_FERRARI_EN_STYLE,
         BOZZI_AUDIO_REPLAY_STYLE,
+        SANTI_FERRARI_STYLE,
+        SANTI_FERRARI_EN_STYLE,
+        SANTI_AUDIO_REPLAY_STYLE,
         ORIGINAL_ENGLISH_STYLE,
     )
 }
@@ -216,6 +222,33 @@ def mock_style_reply(
             return f"演示（GP风格）：看了一眼赛况，暂时不用变。{label or '当前节奏'}保持住，有窗口我会直接叫你。"
         return "演示（GP风格）：收到，听到了。先按现在的节奏跑，别分心，数字和窗口我帮你盯着。"
 
+    if st.id == "santi_ferrari_en":
+        # Carlo Santi, native English demo voice: calm veteran, collaborative "we", zero Chinese.
+        label = str((trigger or {}).get("label", ""))
+        detail = str((trigger or {}).get("detail", ""))
+        q = f"{user_text or ''} {label} {detail}".strip()
+        low = q.lower()
+        live = bool((snap or {}).get("live"))
+        if not live:
+            return "Demo (Santi English TTS): Telemetry is not connected yet. I will wait for the data before we talk."
+        if any(k in low for k in ("undercut", "box", "pit", "进站", "窗口", "strategy", "plan b", "stay out")):
+            return "Demo (Santi English TTS): We are on plan B, we are getting close. If you are happy to stay out, we can gamble."
+        if any(k in low for k in ("tyre", "tyres", "grip", "deg", "graining", "crossover", "轮胎", "抓地", "胎")):
+            return "Demo (Santi English TTS): Negative, negative, we are not in the crossover yet. We agree, we need to wait a bit."
+        if any(k in low for k in ("safety", "vsc", "red flag", "安全车", "红旗")):
+            return "Demo (Santi English TTS): Understood. Stay with the delta, keep the car calm. We will tell you when it is time to go."
+        if any(k in low for k in ("mistake", "sorry", "lock", "撞", "失误", "锁死")):
+            return "Demo (Santi English TTS): It's done. Reset and go again. One clean lap at a time."
+        if any(k in low for k in ("win", "won", "pole", "p1", "podium", "杆位", "赢了", "领奖台")):
+            return "Demo (Santi English TTS): We got there. Enjoy it. Well deserved."
+        if any(k in low for k in ("penalty", "罚时", "罚")):
+            return "Demo (Santi English TTS): We have the penalty to serve. Nothing changes in how we drive this car. Reset, and let's get on with our race."
+        if any(k in low for k in ("push", "faster", "pace", "节奏", "推进")):
+            return "Demo (Santi English TTS): We can push a bit more to close the gap."
+        if kind == "proactive":
+            return "Demo (Santi English TTS): Nothing to change right now. We stay with the plan and keep the rhythm."
+        return "Demo (Santi English TTS): Copy. Keep the rhythm, and tell me how the car feels. We are checking it together."
+
     if st.id in {"marcus_mercedes_en", "bono_mercedes_en", "adami_ferrari_en", "bozzi_ferrari_en"}:
         label = str((trigger or {}).get("label", ""))
         detail = str((trigger or {}).get("detail", ""))
@@ -267,6 +300,46 @@ def mock_style_reply(
             "adami_ferrari_en": "Demo (Adami English TTS): Understood. I'm taking a look. Nothing yet, let's focus on our race.",
             "bozzi_ferrari_en": "Demo (Bozzi English TTS): Received. Keep the rhythm clean and give me your feedback, lap by lap.",
         }[st.id]
+
+    if st.id == "santi_ferrari":
+        # Carlo Santi, Chinese-primary demo voice: steady, collaborative, measured push.
+        label = str((trigger or {}).get("label", ""))
+        detail = str((trigger or {}).get("detail", ""))
+        q = f"{user_text or ''} {label} {detail}".strip()
+        low = q.lower()
+        sess_type = str(((snap or {}).get("session") or {}).get("type") or "")
+        phase = str(((snap or {}).get("player") or {}).get("lap_phase_label") or "")
+        is_qual = any(k in q for k in ("排位", "q3", "q2", "q1", "飞驰圈", "杆位", "pole", "qualifying")) or (not q and sess_type == "排位赛")
+        live = bool((snap or {}).get("live"))
+        if not live:
+            return "演示（Santi 风格）：遥测还没接进来。先不急，等数据到了，我们一起看。"
+        if is_qual:
+            if any(k in low for k in ("杆位", "pole", "p1", "够不够")):
+                return "演示（Santi 风格）：是 P1。这一圈很漂亮，做得干净。先记住这个感觉，明天我们再来。"
+            if "出场圈" in q or phase == "出场圈" or any(k in low for k in ("暖胎", "准备", "怎么做")):
+                return "演示（Santi 风格）：先不急。把 tyres 慢慢带到位，节奏放顺。到该 push 的时候我会叫你。"
+            return "演示（Santi 风格）：知道了，这一圈按你的节奏来。分段我帮你盯着，有情况告诉你。"
+        if any(k in low for k in ("undercut", "进站", "窗口", "策略", "该不该", "box", "pit")):
+            return "演示（Santi 风格）：收到，那我们转到 plan B。进站窗口到了就进来，换好胎出来我们再 push 一点。"
+        if any(k in low for k in ("轮胎", "胎", "抓地", "磨损", "温度", "tyre", "tire", "deg", "crossover")):
+            return "演示（Santi 风格）：明白，我们正在看。Tyres 要再多管一点，performance 也要顾住。节奏放平，出弯别急。"
+        if any(k in low for k in ("安全车", "vsc", "红旗", "safety car")):
+            return "演示（Santi 风格）：明白。跟着 delta，把车稳住。该走的时候我会叫你。"
+        if any(k in low for k in ("燃油", "省油", "油耗", "fuel")):
+            return "演示（Santi 风格）：油量情况我们知道了。先按计划把节奏稳住，出弯少滑一点，其他交给我们。"
+        if any(k in low for k in ("罚", "penalty", "处罚")):
+            return "演示（Santi 风格）：我们是有罚时要服。这台车怎么开不会变。重新来，把注意力放回我们的比赛。"
+        if any(k in low for k in ("雨", "rain", "wet", "radar", "天气")):
+            return "演示（Santi 风格）：明白。把车留在路上，动作放顺。条件变了，我们就应对。"
+        if any(k in low for k in ("撞", "失误", "锁死", "sorry", "冲出", "打滑")):
+            return "演示（Santi 风格）：过去了。别把它带进下一个弯。重新来，再跑一圈。你没事。"
+        if any(k in low for k in ("推", "push", "追", "pace", "再快")):
+            return "演示（Santi 风格）：我们可以再 push 一点，把 gap 追回来。"
+        if any(k in low for k in ("赢了", "夺冠", "胜利", "won", "win", "podium")):
+            return "演示（Santi 风格）：我们做到了。享受它。这一场你开得完整，配得上。"
+        if kind == "proactive":
+            return f"演示（Santi 风格）：{label or '节奏稳定'}。目前按计划继续跑，有变化我告诉你。"
+        return "演示（Santi 风格）：收到。节奏保持住，车子有什么感觉直接告诉我，我们一起看。"
 
     if st.id in {"marcus_mercedes", "bono_mercedes", "adami_ferrari", "bozzi_ferrari"}:
         label = str((trigger or {}).get("label", ""))

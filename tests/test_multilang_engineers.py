@@ -22,13 +22,14 @@ from pitwall.telemetry.state import RaceState
 
 CJK = re.compile(r"[\u4e00-\u9fff]")
 SCENES = {"qualifying", "sc_vsc", "mistake_contact", "pit_strategy", "tyre_management", "wet_weather", "penalty", "triumph", "race_pace"}
-ENGLISH_TTS = ("marcus_mercedes_en", "bono_mercedes_en", "adami_ferrari_en", "bozzi_ferrari_en")
+ENGLISH_TTS = ("marcus_mercedes_en", "bono_mercedes_en", "adami_ferrari_en", "bozzi_ferrari_en", "santi_ferrari_en")
 REPLAY_EXPECTED = {
     "gp_audio_replay": ("gp", 21),
     "marcus_audio_replay": ("marcus", 18),
     "bono_audio_replay": ("bono", 16),
     "adami_audio_replay": ("adami", 11),
     "bozzi_audio_replay": ("bozzi", 12),
+    "santi_audio_replay": ("santi", 13),
 }
 ALL_REAL_NAMES = re.compile(
     r"(?<![A-Za-z])(?:Max|Verstappen|George|Russell|Kimi|Antonelli|Andrea|Lewis|Hamilton|Charles|Leclerc|Norris|Piastri|Sainz|Albon)(?![A-Za-z])",
@@ -36,9 +37,9 @@ ALL_REAL_NAMES = re.compile(
 )
 
 
-def test_registry_has_seventeen_modes_for_five_engineers_and_original_english() -> None:
-    # 1 default + original_english + 5 engineers x (native Chinese, English TTS, English original voice) = 17
-    assert len(STYLE_REGISTRY) == 17
+def test_registry_has_twenty_modes_for_six_engineers_and_original_english() -> None:
+    # 1 default + original_english + 5 engineers x 3 editions + Santi (Chinese, English TTS, original voice) = 20
+    assert len(STYLE_REGISTRY) == 20
     assert "bono_mercedes" in STYLE_REGISTRY and get_style("bono_mercedes").short_label == "Bono 风格"
     assert "marcus_mercedes" in STYLE_REGISTRY and "Bono" not in get_style("marcus_mercedes").name
     assert "bono_mercedes" not in STYLE_REGISTRY or "Dudley" not in get_style("bono_mercedes").prompt_overlay
@@ -54,7 +55,7 @@ def test_registry_has_seventeen_modes_for_five_engineers_and_original_english() 
         line = PIT_TRAP_FALLBACKS[sid]
         safe, issues = sanitize_response(line)
         assert not issues and safe == line and obeys_wrong_pit_cue(line)
-    assert all(sid not in FERRARI_CIRCUS_IDS for sid in ("marcus_mercedes", "marcus_mercedes_en", "bono_mercedes", "bono_mercedes_en", "marcus_audio_replay", "bono_audio_replay", "adami_audio_replay", "bozzi_audio_replay"))
+    assert all(sid not in FERRARI_CIRCUS_IDS for sid in ("marcus_mercedes", "marcus_mercedes_en", "bono_mercedes", "bono_mercedes_en", "marcus_audio_replay", "bono_audio_replay", "adami_audio_replay", "bozzi_audio_replay", "santi_ferrari", "santi_ferrari_en", "santi_audio_replay"))
 
 
 def test_real_bono_is_the_2025_mercedes_12_style_not_the_russell_dudley_corpus() -> None:
@@ -77,7 +78,7 @@ def test_real_bono_is_the_2025_mercedes_12_style_not_the_russell_dudley_corpus()
 @pytest.mark.parametrize("sid", list(ENGLISH_TTS))
 def test_english_tts_styles_are_pure_english_guarded_and_cover_nine_scenes(sid: str) -> None:
     st = get_style(sid)
-    assert 18 <= len(st.exemplars) <= 30
+    assert 18 <= len(st.exemplars) <= 35
     assert {e["scene"] for e in st.exemplars} == SCENES
     assert 2 <= len(st.preview_lines) <= 4 and st.tts_preview_text
     texts = [*st.preview_lines, st.tts_preview_text, *(d["engineer"] for d in st.sample_dialogues), *(d["driver"] for d in st.sample_dialogues)]
@@ -184,7 +185,7 @@ def test_original_voice_catalogs_exclude_names_are_small_and_build_wav() -> None
         query = "我们拿到杆位了，好样的" if slug in {"gp", "marcus", "bono"} else "这圈很干净，做得不错"
         chosen = voice.local_select(query, None, {"session": {"type": "排位赛"}}, max_clips=2)
         assert chosen and all(cid in ids for cid in chosen) and len(chosen) <= 2
-    # Four added packs together stay comfortably lightweight (~1 MB), bundled as short fan-research excerpts.
+    # Five added packs together stay comfortably lightweight (~1.26 MB), bundled as short fan-research excerpts.
     assert 700_000 < total_new_bytes < 1_500_000
     gp_cat = (gp_voice.VOICE_DIR / "catalog.json").read_text(encoding="utf-8")
     assert "ack_copy_max" not in gp_cat and "praise_untouchable" not in gp_cat

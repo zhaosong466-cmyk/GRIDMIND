@@ -24,7 +24,7 @@ class DialogueStyle:
     tts_preview_text: str = ""
     # Optional, openly announced role-play warning shown on /styles (e.g. Ferrari).
     circus_notice: str = ""
-    # Original-voice replay packs only: gp | marcus | bono | adami | bozzi.
+    # Original-voice replay packs only: gp | marcus | bono | adami | bozzi | santi.
     voice_pack_id: str = ""
 
     def to_public_dict(self) -> dict[str, Any]:

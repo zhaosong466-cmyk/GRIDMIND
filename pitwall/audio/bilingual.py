@@ -91,6 +91,13 @@ VOICE_PROFILES: dict[str, dict[str, Any]] = {
         # Measured Bozzi F0 median ~148 Hz (brighter, stable), median ~3.05 words/s.
         "zh_pitch": -1.1, "en_pitch": 0.0, "en_fallback_pitch": -1.0, "rate_mult": 1.02,
     },
+    "santi_steady": {
+        "label": "Santi 风沉稳男声（通用男声调音）",
+        "zh_model": ZH_MALE_MODEL,
+        "en_model": EN_MALE_MODEL,
+        # Measured Santi 2026 post-Barcelona automatic F0 estimate ~154 Hz, median ~3.26 words/s.
+        "zh_pitch": -1.4, "en_pitch": 0.0, "en_fallback_pitch": -1.2, "rate_mult": 1.02,
+    },
 }
 
 VALID_VOICE_PROFILES = set(VOICE_PROFILES.keys())

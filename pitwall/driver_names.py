@@ -26,7 +26,8 @@ def style_family(style_id: Any) -> str:
         ("gp", ("gp_lambiase", "gp_audio_replay")),
         ("marcus", ("marcus_",)),
         ("bono", ("bono_",)),
-        ("adami", ("adami_",)),
+            ("adami", ("adami_",)),
+            ("santi", ("santi_",)),
         ("bozzi", ("bozzi_",)),
     ):
         if any(sid == p or sid.startswith(p) for p in prefixes):
@@ -39,7 +40,7 @@ def is_name_restricted_style(style_id: Any) -> bool:
 
 
 def _pattern(family: str) -> re.Pattern[str] | None:
-    return {"gp": _MAX_RE, "marcus": _GEORGE_RE, "bono": _KIMI_RE, "adami": _LEWIS_RE, "bozzi": _CHARLES_RE}.get(family)
+    return {"gp": _MAX_RE, "marcus": _GEORGE_RE, "bono": _KIMI_RE, "adami": _LEWIS_RE, "santi": _LEWIS_RE, "bozzi": _CHARLES_RE}.get(family)
 
 
 def neutral_address(style_id: Any) -> str:

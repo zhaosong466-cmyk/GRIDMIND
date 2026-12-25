@@ -1,0 +1,326 @@
+{
+  "pack_id": "santi",
+  "engineer_label": "Santi",
+  "name": "GRIDMIND Santi Fixed Voice Pack (2026 post-Barcelona Ferrari #44 public team radio excerpts)",
+  "description": "Short original English team-radio excerpts for non-official fan-research role-play. Audio copyrights belong to original rights holders (FOM). Clips with original or rival driver names, garbled lead-ins/tails or misleading specific race numbers are excluded.",
+  "clip_count": 13,
+  "total_bytes": 225845,
+  "clips": [
+    {
+      "id": "santi_push_more_gap",
+      "file": "santi_push_more_gap.mp3",
+      "duration_s": 2.54,
+      "text_en": "We can push a bit more to close the gap.",
+      "zh_summary": "克制的提速：我们再推一点，把差距追回来",
+      "tags": [
+        "push",
+        "encourage"
+      ],
+      "keywords": [
+        "push",
+        "推进",
+        "再推",
+        "进攻",
+        "pace",
+        "节奏",
+        "追赶",
+        "差距",
+        "close the gap",
+        "全力"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "santi_gamble_stay_out",
+      "file": "santi_gamble_stay_out.mp3",
+      "duration_s": 2.6,
+      "text_en": "If you are happy to stay out, we can gamble.",
+      "zh_summary": "把选择交给车手：你愿意留在外面，我们就赌一把",
+      "tags": [
+        "tyre",
+        "strategy"
+      ],
+      "keywords": [
+        "stay out",
+        "不进站",
+        "留在外面",
+        "继续留在赛道",
+        "gamble",
+        "赌一把",
+        "冒险",
+        "策略",
+        "窗口",
+        "轮胎"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "santi_plan_b_close",
+      "file": "santi_plan_b_close.mp3",
+      "duration_s": 2.7,
+      "text_en": "We are on plan B, we are getting close.",
+      "zh_summary": "执行 Plan B 的进度更新：我们正在接近目标",
+      "tags": [
+        "strategy",
+        "encourage"
+      ],
+      "keywords": [
+        "plan B",
+        "Plan B",
+        "备用方案",
+        "备选",
+        "接近目标",
+        "getting close",
+        "进度",
+        "鼓励",
+        "节奏"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "santi_negative_crossover",
+      "file": "santi_negative_crossover.mp3",
+      "duration_s": 3.5,
+      "text_en": "Negative, negative, we are not in the crossover yet.",
+      "zh_summary": "还没到换胎窗口：现在不行，我们还没进入 crossover",
+      "tags": [
+        "tyre",
+        "strategy",
+        "weather"
+      ],
+      "keywords": [
+        "tyre",
+        "tyres",
+        "轮胎",
+        "胎",
+        "crossover",
+        "湿地",
+        "半雨胎",
+        "换胎",
+        "negative",
+        "还不能",
+        "等待",
+        "不进站"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "santi_box_box",
+      "file": "santi_box_box.mp3",
+      "duration_s": 1.16,
+      "text_en": "And box box.",
+      "zh_summary": "明确的进站指令：Box box（进站）",
+      "tags": [
+        "pit_box"
+      ],
+      "keywords": [
+        "box",
+        "进站",
+        "换胎",
+        "pit",
+        "维修区",
+        "进来",
+        "box box"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "santi_copy",
+      "file": "santi_copy.mp3",
+      "duration_s": 0.55,
+      "text_en": "Copy.",
+      "zh_summary": "极短确认：Copy（收到）",
+      "tags": [
+        "ack"
+      ],
+      "keywords": [
+        "收到",
+        "明白",
+        "确认",
+        "copy",
+        "听到了"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "santi_copy_then_plan_b",
+      "file": "santi_copy_then_plan_b.mp3",
+      "duration_s": 1.8,
+      "text_en": "Copy, then we move to plan B.",
+      "zh_summary": "确认并切换：Copy，那我们转到 Plan B",
+      "tags": [
+        "ack",
+        "strategy"
+      ],
+      "keywords": [
+        "plan B",
+        "Plan B",
+        "收到",
+        "明白",
+        "切换",
+        "备选",
+        "策略",
+        "执行"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "santi_understood",
+      "file": "santi_understood.mp3",
+      "duration_s": 1.1,
+      "text_en": "Understood.",
+      "zh_summary": "沉稳的短确认：Understood（明白）",
+      "tags": [
+        "ack"
+      ],
+      "keywords": [
+        "收到",
+        "明白",
+        "理解",
+        "understood",
+        "知道了"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "santi_checking",
+      "file": "santi_checking.mp3",
+      "duration_s": 1.38,
+      "text_en": "Understood, we are checking.",
+      "zh_summary": "先接住再查证：明白，我们正在检查",
+      "tags": [
+        "ack",
+        "investigate"
+      ],
+      "keywords": [
+        "收到",
+        "明白",
+        "正在查",
+        "检查",
+        "看一下",
+        "调查",
+        "checking",
+        "understood"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "santi_staying_out",
+      "file": "santi_staying_out.mp3",
+      "duration_s": 3.36,
+      "text_en": "And we are staying out, we are staying out.",
+      "zh_summary": "明确留场指令：我们留在外面，重复两遍",
+      "tags": [
+        "strategy",
+        "stay_out"
+      ],
+      "keywords": [
+        "stay out",
+        "staying out",
+        "不进站",
+        "留在外面",
+        "留在赛道",
+        "继续跑",
+        "别进来",
+        "坚持"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "santi_agree_wait",
+      "file": "santi_agree_wait.mp3",
+      "duration_s": 1.64,
+      "text_en": "We agree, we need to wait a bit.",
+      "zh_summary": "与车手站在一起：我们同意，还得再等一会儿",
+      "tags": [
+        "calm",
+        "encourage"
+      ],
+      "keywords": [
+        "agree",
+        "同意",
+        "认同",
+        "wait",
+        "再等",
+        "等等",
+        "耐心",
+        "别急",
+        "稳住"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "santi_penalty_to_serve",
+      "file": "santi_penalty_to_serve.mp3",
+      "duration_s": 2.1,
+      "text_en": "We have the penalty to serve.",
+      "zh_summary": "坦承罚时：我们还有罚时要执行",
+      "tags": [
+        "penalty"
+      ],
+      "keywords": [
+        "罚时",
+        "处罚",
+        "penalty",
+        "执行罚时",
+        "服罚",
+        "接受",
+        "承担",
+        "serve"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "santi_six_laps_short_plan_c",
+      "file": "santi_six_laps_short_plan_c.mp3",
+      "duration_s": 2.9,
+      "text_en": "We are six laps short to do plan C.",
+      "zh_summary": "Plan C 的圈数账：要执行它，我们还差六圈",
+      "tags": [
+        "strategy"
+      ],
+      "keywords": [
+        "plan C",
+        "Plan C",
+        "备选方案",
+        "圈数",
+        "还差六圈",
+        "不够",
+        "来不及",
+        "换方案"
+      ],
+      "scenes": [
+        "race"
+      ]
+    }
+  ]
+}

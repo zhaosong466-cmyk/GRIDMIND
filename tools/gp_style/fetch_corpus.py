@@ -125,6 +125,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--corpus-dir", default=".cache/gp_corpus", help="Output dir relative to repo root or absolute (gitignored)")
     ap.add_argument("--session-names", default="Race,Qualifying,Sprint,Sprint Qualifying", help="Comma-separated session_name values")
     ap.add_argument("--workers", type=int, default=4, help="Concurrent metadata API workers (default 4, keep <=4)")
+    ap.add_argument("--from-date", default=None, help="Optional inclusive lower bound on session start date, YYYY-MM-DD")
+    ap.add_argument("--to-date", default=None, help="Optional inclusive upper bound on session start date, YYYY-MM-DD")
     args = ap.parse_args(argv)
 
     DRIVER_NUMBER = args.driver_number
@@ -142,6 +144,10 @@ def main(argv: list[str] | None = None) -> None:
         st, body, _ = http_get(f"{BASE}/sessions?year={args.season}&session_name={urllib.parse.quote(sname)}")
         rows = json.loads(body.decode("utf-8"))
         rows = [s for s in rows if str(s.get("date_start", "")).startswith(str(args.season))]
+        if args.from_date:
+            rows = [s for s in rows if str(s.get("date_start", ""))[:10] >= args.from_date]
+        if args.to_date:
+            rows = [s for s in rows if str(s.get("date_start", ""))[:10] <= args.to_date]
         rows.sort(key=lambda s: s["date_start"])
         print(f"[sessions] {sname}: {len(rows)}", flush=True)
         sessions.extend(rows)

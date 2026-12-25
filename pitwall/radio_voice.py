@@ -1,8 +1,9 @@
-"""Bundled original-voice packs for Marcus, Bono, Adami and Bozzi.
+"""Bundled original-voice packs for Marcus, Bono, Adami, Bozzi and Santi.
 
-Each pack holds short, human-audited 2025 team-radio turns of that engineer,
-chosen to avoid real driver names and misleading race-specific numbers.
-Playback is real English original voice, never TTS or a voice clone.
+Each pack holds short, human-audited team-radio turns of that engineer (2025
+season for the first four, 2026 post-Barcelona for Santi), chosen to avoid real
+driver names and misleading race-specific numbers. Playback is real English
+original voice, never TTS or a voice clone.
 """
 from __future__ import annotations
 
@@ -22,12 +23,13 @@ from .driver_names import redact_original_driver_names
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "pitwall" / "assets"
 TARGET_SR = 22050
-PACK_IDS = ("marcus", "bono", "adami", "bozzi")
+PACK_IDS = ("marcus", "bono", "adami", "bozzi", "santi")
 STYLE_TO_PACK = {
     "marcus_audio_replay": "marcus",
     "bono_audio_replay": "bono",
     "adami_audio_replay": "adami",
     "bozzi_audio_replay": "bozzi",
+    "santi_audio_replay": "santi",
 }
 
 

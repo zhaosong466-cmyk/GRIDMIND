@@ -315,6 +315,11 @@
       voicePackLabel = d.engineer_label || st.short_label || '';
       voicePackFor = st.id;
       packLoaded = true;
+      const intro = $('voicePackIntro');
+      if (intro) {
+        const scope = st.id === 'santi_audio_replay' ? '2026 巴塞罗那站之后公开真实英文无线电' : '2025 赛季公开真实英文无线电';
+        intro.textContent = `以下均为对应工程师 ${scope}中切出的固定短句（已剔除所有含真实车手姓名的片段；屏幕中文摘要不送入 TTS）。点右侧按钮直接在浏览器中播放原声，无需合成。`;
+      }
       if (st && st.kind === 'gp_audio_replay' && !$('voicePackCard').hidden) renderVoicePackGrid();
     } catch (_err) { /* toast on user click */ }
   }

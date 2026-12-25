@@ -16,7 +16,7 @@ from pitwall.telemetry.state import RaceState
 def test_real_http_styles_lists_and_persists_all_new_engineers(tmp_path: Path) -> None:
     import asyncio
 
-    new_ids = ("marcus_mercedes", "bono_mercedes", "adami_ferrari", "bozzi_ferrari")
+    new_ids = ("marcus_mercedes", "bono_mercedes", "adami_ferrari", "bozzi_ferrari", "santi_ferrari", "santi_ferrari_en")
     for sid in new_ids:
         assert sid in STYLE_REGISTRY
 
@@ -61,6 +61,7 @@ def test_real_http_styles_lists_and_persists_all_new_engineers(tmp_path: Path) -
                     ("bono_audio_replay", 16, "Bono"),
                     ("adami_audio_replay", 11, "Adami"),
                     ("bozzi_audio_replay", 12, "Bozzi"),
+                    ("santi_audio_replay", 13, "Santi"),
                 ):
                     assert public[replay_sid]["kind"] == "gp_audio_replay" and public[replay_sid]["voice_pack_id"] == label.lower()
                     async with session.get(f"{origin}/api/gp-voice", params={"style_id": replay_sid}) as r:

@@ -5,7 +5,7 @@ from .. import radio_voice
 from .base import DialogueStyle
 
 
-def _make(pack_id: str, *, style_id: str, name: str, short_label: str, english: str, tagline: str, description: str, tags: tuple[str, ...]) -> DialogueStyle:
+def _make(pack_id: str, *, style_id: str, name: str, short_label: str, english: str, tagline: str, description: str, tags: tuple[str, ...], corpus_label: str = "2025 赛季") -> DialogueStyle:
     pack = radio_voice.load_pack(pack_id)
     label = str(pack.get("engineer_label") or pack_id.title())
     count = int(pack.get("total_count") or 0)
@@ -30,7 +30,7 @@ def _make(pack_id: str, *, style_id: str, name: str, short_label: str, english: 
             "语言": "英国/意大利口音的真实英文原声；屏幕中文解释不送入 TTS，因此不会盖过原声",
             "打断与兜底": "PTT/新问题立即停声；未配置 API、mock 或模型异常时用本地关键词规则选段",
         }, provenance={
-            "note": f"2025 赛季公开 Team Radio 中 {label} 本人的短片段，版权归原权利人所有，仅作非官方角色研究与交互体验。只选入核读清晰、不含原车手或对手姓名、不依赖具体圈数/秒差的通用句；真实原声保持历史现场，不参与文字 TTS 风格的法拉利随机演出。原始完整音频与转写仅存本地 .cache/，包内只是少量短节选。",
+            "note": f"{corpus_label}公开 Team Radio 中 {label} 本人的短片段，版权归原权利人所有，仅作非官方角色研究与交互体验。只选入核读清晰、不含原车手或对手姓名、不依赖具体圈数/秒差的通用句；真实原声保持历史现场，不参与文字 TTS 的随机演出。原始完整音频与转写仅存本地 .cache/，包内只是少量短节选。",
             "terms_note": "这是真实英文原声播放模式，不是英文 TTS；屏幕中文仅作参考，不会送入语音合成。",
         }, tts_preview_text="", voice_pack_id=pack_id,
     )
@@ -64,6 +64,14 @@ BOZZI_AUDIO_REPLAY_STYLE = _make(
     description="Bryan Bozzi 英文原声选段：从 2025 法拉利 #16 车组公开电台核读的清晰短句，不含任何真实车手姓名。只播放真实英文原声，不做 TTS 合成或声纹克隆，屏幕中文摘要不盖过原音。",
     tags=("真实 Bozzi 英文原声", "2025 法拉利 #16 车组", "full push / plan B 等真实短句", "AI 只选段", "可重播/打断"),
 )
+SANTI_AUDIO_REPLAY_STYLE = _make(
+    "santi", style_id="santi_audio_replay", name="Santi 原声选段 · 英文原声", short_label="Santi 原声",
+    english="CARLO SANTI · ORIGINAL VOICE REPLAY",
+    tagline="真实 Santi 英文原声：从 2026 巴塞罗那站之后法拉利 #44 车组公开无线电里核读出的清晰短句，AI 选段后直接播放原音。",
+    description="Carlo Santi（2026 法拉利比赛工程师）英文原声选段，语料窗口为巴塞罗那站之后（实际有片段 2026-06-27 至 2026-12-06）：只收录保守核读、不含任何真实车手姓名、不依赖误导性圈数/秒差的真实短句。AI 只负责理解与选段，播放原始真实录音，不合成、不克隆；屏幕中文解释不送入 TTS。",
+    tags=("真实 Santi 英文原声", "2026 巴塞罗那站之后", "13 条清晰通用短句", "真实录音不换声", "可重播/打断"),
+    corpus_label="2026 巴塞罗那站之后的",
+)
 RADIO_REPLAY_STYLES = (
-    MARCUS_AUDIO_REPLAY_STYLE, BONO_AUDIO_REPLAY_STYLE, ADAMI_AUDIO_REPLAY_STYLE, BOZZI_AUDIO_REPLAY_STYLE,
+    MARCUS_AUDIO_REPLAY_STYLE, BONO_AUDIO_REPLAY_STYLE, ADAMI_AUDIO_REPLAY_STYLE, BOZZI_AUDIO_REPLAY_STYLE, SANTI_AUDIO_REPLAY_STYLE,
 )

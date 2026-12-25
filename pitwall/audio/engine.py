@@ -259,6 +259,8 @@ class AudioEngine:
             return "adami_steady"
         if style == "bozzi_ferrari":
             return "bozzi_clear"
+        if style == "santi_ferrari":
+            return "santi_steady"
         # Original default and English-original keep the original female voice ("其他与原版不变").
         return "female_default"
 
