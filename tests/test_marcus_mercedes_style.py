@@ -9,7 +9,7 @@ from pitwall.config import Config
 from pitwall.styles import STYLE_REGISTRY, build_style_block, get_style, mock_style_reply, normalize_style_id
 from pitwall.telemetry.state import RaceState
 
-STYLE_ID = "bono_mercedes"
+STYLE_ID = "marcus_mercedes"
 SCENES = {
     "qualifying", "sc_vsc", "mistake_contact", "pit_strategy", "tyre_management",
     "wet_weather", "penalty", "triumph", "race_pace",
@@ -24,7 +24,8 @@ def test_registry_config_and_guard_clean(tmp_path: Path) -> None:
     assert Config(tmp_path / "c.json").get("dialogue_style") == STYLE_ID
 
     st = get_style(STYLE_ID)
-    assert st.kind == "tts_prompt" and st.short_label == "Bono 风格"
+    assert st.kind == "tts_prompt" and st.short_label == "Marcus 风格"
+    assert "Dudley" in st.name or "马库斯" in st.name
     texts = [st.prompt_overlay, *st.preview_lines, st.tts_preview_text]
     texts += [d["engineer"] for d in st.sample_dialogues]
     texts += [str(e.get("engineer", "")) for e in st.exemplars]
@@ -71,7 +72,7 @@ def test_mock_stream_labelled_and_guard_clean() -> None:
     ]
     for text in samples:
         m = mock_style_reply(STYLE_ID, kind="reply", user_text=text, snap={"live": True})
-        assert m and m.startswith("演示（Bono 风格）"), (text, m)
+        assert m and m.startswith("演示（Marcus 风格）"), (text, m)
         safe, issues = sanitize_response(m)
         assert not issues and safe == m, (text, m, issues)
     for snap in ({"live": False}, {"live": True, "session": {"type": "排位赛"}}):

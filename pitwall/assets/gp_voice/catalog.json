@@ -1,29 +1,9 @@
 {
   "name": "GRIDMIND GP Fixed Voice Pack (2025 Public Team Radio excerpts)",
-  "description": "Short, locally-cut universal GP radio segments for AI-guided fixed voice playback. Copyrights belong to original rights holders; included as short non-official fan-research excerpts only.",
-  "clip_count": 30,
-  "total_bytes": 584570,
+  "description": "Short, locally-cut universal GP radio segments for AI-guided fixed voice playback. All clips containing real driver names are excluded. Copyrights belong to original rights holders; included as short non-official fan-research excerpts only.",
+  "clip_count": 21,
+  "total_bytes": 358898,
   "clips": [
-    {
-      "id": "ack_copy_max",
-      "file": "ack_copy_max.mp3",
-      "duration_s": 1.22,
-      "text_en": "Copy, Max.",
-      "zh_summary": "收到（Copy，Max）",
-      "tags": [
-        "ack"
-      ],
-      "keywords": [
-        "收到",
-        "确认",
-        "明白",
-        "听到了"
-      ],
-      "scenes": [
-        "race",
-        "qualifying"
-      ]
-    },
     {
       "id": "ack_copy_understood",
       "file": "ack_copy_understood.mp3",
@@ -166,86 +146,6 @@
       ]
     },
     {
-      "id": "push_lets_go",
-      "file": "push_lets_go.mp3",
-      "duration_s": 2.15,
-      "text_en": "OK, push on max. Let's go.",
-      "zh_summary": "推进口令：继续 push，Let's go",
-      "tags": [
-        "push"
-      ],
-      "keywords": [
-        "push",
-        "推进",
-        "走起来",
-        "往前赶"
-      ],
-      "scenes": [
-        "race",
-        "qualifying"
-      ]
-    },
-    {
-      "id": "push_happy_here",
-      "file": "push_happy_here.mp3",
-      "duration_s": 6.41,
-      "text_en": "Max, just to confirm if the message wasn't clear already, we are happy for you to push from here.",
-      "zh_summary": "明确确认：从这里开始放心 push",
-      "tags": [
-        "push"
-      ],
-      "keywords": [
-        "可以推",
-        "放开",
-        "push",
-        "从这里推"
-      ],
-      "scenes": [
-        "race"
-      ]
-    },
-    {
-      "id": "hold_inside",
-      "file": "hold_inside.mp3",
-      "duration_s": 1.67,
-      "text_en": "Stay on the inside, Max. Make it work for it.",
-      "zh_summary": "防守指令：守住内线，把它拿下",
-      "tags": [
-        "defend"
-      ],
-      "keywords": [
-        "防守",
-        "内线",
-        "守位置",
-        "守住",
-        "后车"
-      ],
-      "scenes": [
-        "race"
-      ]
-    },
-    {
-      "id": "hold_position",
-      "file": "hold_position.mp3",
-      "duration_s": 2.6,
-      "text_en": "Hold position, Max. That's how it's working.",
-      "zh_summary": "稳住位置：Hold position，保持现状就好",
-      "tags": [
-        "hold_position"
-      ],
-      "keywords": [
-        "稳住",
-        "保持位置",
-        "别超",
-        "位置",
-        "防守"
-      ],
-      "scenes": [
-        "race",
-        "qualifying"
-      ]
-    },
-    {
       "id": "tyre_plan_mgmt",
       "file": "tyre_plan_mgmt.mp3",
       "duration_s": 2.47,
@@ -260,28 +160,6 @@
         "计划",
         "管着",
         "磨损"
-      ],
-      "scenes": [
-        "race"
-      ]
-    },
-    {
-      "id": "tyre_longer_keep_top",
-      "file": "tyre_longer_keep_top.mp3",
-      "duration_s": 3.78,
-      "text_en": "This is good for now, Max. We may wish to be going longer, so just keep on top.",
-      "zh_summary": "拉长 stint 倾向：现在不错，可能多跑一段，先管着",
-      "tags": [
-        "tyre",
-        "stint"
-      ],
-      "keywords": [
-        "跑长",
-        "stint",
-        "延长",
-        "窗口",
-        "多跑",
-        "轮胎"
       ],
       "scenes": [
         "race"
@@ -304,46 +182,6 @@
         "回收",
         "放电",
         "差距管理"
-      ],
-      "scenes": [
-        "race"
-      ]
-    },
-    {
-      "id": "pace_better_late",
-      "file": "pace_better_late.mp3",
-      "duration_s": 2.38,
-      "text_en": "Good pace now, Max. Better late than never.",
-      "zh_summary": "肯定带一点冷幽默：现在 pace 不错，晚到总比不到好",
-      "tags": [
-        "pace"
-      ],
-      "keywords": [
-        "pace",
-        "节奏",
-        "不错",
-        "幽默",
-        "追赶"
-      ],
-      "scenes": [
-        "race"
-      ]
-    },
-    {
-      "id": "stint_finish_it",
-      "file": "stint_finish_it.mp3",
-      "duration_s": 3.24,
-      "text_en": "It's a stint, Max. Just finish it off.",
-      "zh_summary": "跑完这段 stint：把这一段收好尾",
-      "tags": [
-        "stint"
-      ],
-      "keywords": [
-        "stint",
-        "跑完",
-        "坚持",
-        "这段",
-        "收尾"
       ],
       "scenes": [
         "race"
@@ -547,26 +385,6 @@
         "完美周末"
       ],
       "scenes": [
-        "race"
-      ]
-    },
-    {
-      "id": "praise_untouchable",
-      "file": "praise_untouchable.mp3",
-      "duration_s": 4.08,
-      "text_en": "Well done, Max. Well done. You were untouchable. Untouchable.",
-      "zh_summary": "统治级赞赏：你简直无人能碰（untouchable）",
-      "tags": [
-        "praise"
-      ],
-      "keywords": [
-        "无敌",
-        "统治",
-        "赢了",
-        "碰不到"
-      ],
-      "scenes": [
-        "qualifying",
         "race"
       ]
     },

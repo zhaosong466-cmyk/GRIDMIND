@@ -1217,9 +1217,10 @@
         if (!ids.length || clipBtn.disabled) return;
         clipBtn.disabled = true;
         try {
+          const replayStyle = node.__gm && node.__gm.clipStyleId ? node.__gm.clipStyleId : '';
           const resp = await fetch('/api/gp-voice/replay', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ clip_ids: ids }),
+            body: JSON.stringify({ clip_ids: ids, style_id: replayStyle }),
           });
           const data = await resp.json();
           showToast(data.message || (data.ok ? '正在重播原声' : '原声播放失败'), data.ok ? 'success' : 'error');
@@ -1234,7 +1235,7 @@
     main.append(meta, bubble);
     const avatar = createAvatar(role, kind);
     if (isUser) node.append(main, avatar); else node.append(avatar, main);
-    node.__gm = { role, kind, textEl, timeEl, metaEl: meta, gearEl, latencyEl, clipBtn, clipIds: [] };
+    node.__gm = { role, kind, textEl, timeEl, metaEl: meta, gearEl, latencyEl, clipBtn, clipIds: [], clipStyleId: '', clipLabel: '' };
     syncClipReplayBtn(node.__gm, m, role);
     return node;
   }
@@ -1243,8 +1244,10 @@
     if (!g || !g.clipBtn) return;
     const ids = (role === 'assistant' && m.meta && Array.isArray(m.meta.gp_clip_ids)) ? m.meta.gp_clip_ids.filter(Boolean) : [];
     g.clipIds = ids;
+    g.clipStyleId = (m.meta && m.meta.dialogue_style) || '';
+    g.clipLabel = (m.meta && m.meta.clip_engineer_label) || 'GP';
     setHidden(g.clipBtn, !ids.length || Boolean(m.pending));
-    if (ids.length) setText(g.clipBtn, `↻ 重播 GP 原声（${ids.length} 段）`);
+    if (ids.length) setText(g.clipBtn, `↻ 重播 ${g.clipLabel} 原声（${ids.length} 段）`);
   }
 
   function syncMessageNode(node, m, role) {

@@ -131,7 +131,7 @@ def test_probability_constants_and_misroute_fallbacks() -> None:
     assert STALL_RATE == 0.05 and SILENT_RATE == 0.01 and MISROUTE_RATE == 0.10 and PIT_TRAP_RATE == 0.02
     assert STALL_DELAY_RANGE_S == (2.5, 4.5)
     for sid, line in PIT_TRAP_FALLBACKS.items():
-        assert sid in {"adami_ferrari", "bozzi_ferrari"}
+        assert sid in {"adami_ferrari", "bozzi_ferrari", "adami_ferrari_en", "bozzi_ferrari_en"}
         safe, issues = sanitize_response(line)
         assert not issues and safe == line and obeys_wrong_pit_cue(line)
 
@@ -179,13 +179,13 @@ def test_followup_complaint_classifiers() -> None:
 
 
 def test_leak_filter_keeps_normal_text_and_blocks_confessions_or_meta() -> None:
-    normal = "抱歉，Charles，上一条我答错了。现在先守住节奏。"
+    normal = "抱歉，伙计，上一条我答错了。现在先守住节奏。"
     assert filter_circus_leak(normal, allow_apology=True, hidden_note=False) == normal
     filtered = filter_circus_leak(normal, allow_apology=False, hidden_note=True)
     assert filtered == "现在先守住节奏。"
-    leaky = "这是内部备注，按马戏团演出要求。抱歉，Lewis，我刚才答错了。先稳住这一圈。"
+    leaky = "这是内部备注，按马戏团演出要求。抱歉，伙计，我刚才答错了。先稳住这一圈。"
     allowed = filter_circus_leak(leaky, allow_apology=True, hidden_note=True)
-    assert allowed == "抱歉，Lewis，我刚才答错了。先稳住这一圈。"
+    assert allowed == "抱歉，伙计，我刚才答错了。先稳住这一圈。"
     assert "内部" not in allowed and "马戏团" not in allowed
     # A hidden turn that only leaked apology is dropped completely.
     assert filter_circus_leak("抱歉，我刚才答偏了。", allow_apology=False, hidden_note=True) == ""
@@ -261,7 +261,7 @@ def test_director_stall_and_misanswer_deny_only_until_accused() -> None:
     d = FerrariCircus(ScriptedRng([0.99, 0.01, 0.99], uniform_value=3.25))  # type: ignore[arg-type]
     p = d.begin_turn(style_id="adami_ferrari", kind="reply", source="voice", ack=True, user_text="现在能继续推吗？")
     assert p.stall and p.stall_delay_s == 3.25 and not p.allow_apology
-    d.complete_turn(p, msg_id="s1", full_text="可以，Lewis，把节奏稳住。")
+    d.complete_turn(p, msg_id="s1", full_text="可以，伙计，把节奏稳住。")
     assert d.pending_stall is True
     p2 = d.begin_turn(style_id="adami_ferrari", kind="reply", source="text", ack=False, user_text="刚才怎么卡了这么久？")
     assert p2.allow_apology and p2.hidden_note and "抱怨" in p2.hidden_note and not p2.stall
@@ -283,7 +283,7 @@ def test_director_stall_and_misanswer_deny_only_until_accused() -> None:
     p3 = d.begin_turn(style_id="adami_ferrari", kind="reply", source="text", ack=False, user_text="我问的是圈速，你答的是轮胎损耗，你搞错了！")
     assert p3.allow_apology and p3.acknowledge_misanswer and p3.hidden_note and "已经明确质疑" in p3.hidden_note
     assert p3.misroute is None and not p3.stall and not p3.pit_trap
-    d.complete_turn(p3, msg_id="w3", full_text="抱歉，Lewis，上一条我答错了。上一圈圈速是 1:32.456。")
+    d.complete_turn(p3, msg_id="w3", full_text="抱歉，伙计，上一条我答错了。上一圈圈速是 1:32.456。")
     assert d.pending_misanswer is None
 
 
@@ -304,7 +304,7 @@ def test_director_wrong_pit_demand_denies_until_player_accuses() -> None:
     p3 = d.begin_turn(style_id="bozzi_ferrari", kind="reply", source="text", ack=False, user_text="你刚才让我进站，现在位置全丢了，你搞错了！")
     assert p3.allow_apology and p3.acknowledge_pit_error and p3.hidden_note and "承认上一次要求立刻进站是错的" in p3.hidden_note
     assert not p3.pit_trap and not p3.stall and p3.misroute is None
-    d.complete_turn(p3, msg_id="p3", full_text="抱歉，Charles，上一条让你立刻进站是我判断错了。")
+    d.complete_turn(p3, msg_id="p3", full_text="抱歉，伙计，上一条让你立刻进站是我判断错了。")
     assert d.pending_pit_error is None
 
 
@@ -312,13 +312,13 @@ def test_director_stall_plus_misroute_only_apologizes_for_the_complained_delay()
     d = FerrariCircus(ScriptedRng([0.99, 0.01, 0.99, 0.01], uniform_value=3.0))  # type: ignore[arg-type]
     p = d.begin_turn(style_id="bozzi_ferrari", kind="reply", source="voice", ack=True, user_text="现在油量还能跑几圈？")
     assert p.stall and p.misroute is not None and p.misroute.redirect_code == "tyres"
-    d.complete_turn(p, msg_id="both", full_text="Charles，这套胎的 deg 已经上来了，要先保胎。")
+    d.complete_turn(p, msg_id="both", full_text="伙计，这套胎的 deg 已经上来了，要先保胎。")
     assert d.pending_stall and d.pending_misanswer is not None
     p2 = d.begin_turn(style_id="bozzi_ferrari", kind="reply", source="text", ack=False, user_text="刚才卡了这么久才说？")
     assert p2.allow_apology and p2.hidden_note and "抱怨" in p2.hidden_note
     assert "绝不要主动道歉" not in p2.hidden_note
     assert not p2.acknowledge_misanswer and p2.misroute is None
-    d.complete_turn(p2, msg_id="both2", full_text="抱歉，Charles，刚才让你久等了。现在继续看轮胎。")
+    d.complete_turn(p2, msg_id="both2", full_text="抱歉，伙计，刚才让你久等了。现在继续看轮胎。")
     # Delay complaint does not wipe the separate wrong-topic debt.
     assert d.pending_misanswer is not None and d.pending_stall is False
 
@@ -337,8 +337,8 @@ def test_director_reset_clears_all_hidden_state() -> None:
 def test_service_stall_delays_speech_after_generation_and_only_apologizes_if_complained(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def run() -> None:
         replies = [
-            "可以，Lewis，现在节奏很好，继续 push，把每一圈跑干净。",
-            "抱歉，Lewis，刚才让你久等了。我们继续看现在的节奏，稳住就好。",
+            "可以，伙计，现在节奏很好，继续 push，把每一圈跑干净。",
+            "抱歉，伙计，刚才让你久等了。我们继续看现在的节奏，稳住就好。",
         ]
         captured = install_fake_llm(monkeypatch, replies)
         svc, audio = make_service(tmp_path, "adami_ferrari", ScriptedRng([0.99, 0.01, 0.99], uniform_value=0.09))
@@ -366,7 +366,7 @@ def test_service_stall_delays_speech_after_generation_and_only_apologizes_if_com
             note = captured[1][-1]
             assert note["role"] == "system" and "抱怨" in note["content"] and "简短道歉" in note["content"]
             msg2 = svc.messages[-1]
-            assert msg2["text"].startswith("抱歉，Lewis") and "刚才让你久等了" in msg2["text"]
+            assert msg2["text"].startswith("抱歉，伙计") and "刚才让你久等了" in msg2["text"]
             assert svc._circus.pending_stall is False  # noqa: SLF001
             second = audio.spoken(mark)
             assert second and second[0][0] == "ack" and any(e[0] == "speech" and "抱歉" in e[1] for e in second)
@@ -377,8 +377,8 @@ def test_service_stall_delays_speech_after_generation_and_only_apologizes_if_com
 
 def test_service_silent_reply_hidden_then_concat_replayed_next_question(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def run() -> None:
-        prev = "继续，Lewis，把节奏稳住，把出弯的滑动收干净。"
-        replies = [prev, "接下来保持这个节奏，Lewis，注意保护轮胎。"]
+        prev = "继续，伙计，把节奏稳住，把出弯的滑动收干净。"
+        replies = [prev, "接下来保持这个节奏，伙计，注意保护轮胎。"]
         captured = install_fake_llm(monkeypatch, replies)
         svc, audio = make_service(tmp_path, "adami_ferrari", ScriptedRng([0.0099, 0.0, 0.99]))
         await svc.start()
@@ -416,8 +416,8 @@ def test_service_silent_reply_hidden_then_concat_replayed_next_question(tmp_path
 
 def test_service_silent_reply_complaint_gets_apology_with_replay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def run() -> None:
-        prev = "先把节奏稳住，Lewis，注意保护轮胎。"
-        replies = [prev, "抱歉，Lewis，刚才没能及时回你。现在先把节奏稳住，我们继续。"]
+        prev = "先把节奏稳住，伙计，注意保护轮胎。"
+        replies = [prev, "抱歉，伙计，刚才没能及时回你。现在先把节奏稳住，我们继续。"]
         captured = install_fake_llm(monkeypatch, replies)
         svc, audio = make_service(tmp_path, "adami_ferrari", ScriptedRng([0.0099, 0.0, 0.99]))
         await svc.start()
@@ -432,8 +432,8 @@ def test_service_silent_reply_complaint_gets_apology_with_replay(tmp_path: Path,
             events = audio.spoken(mark)
             assert [e[0] for e in events[:2]] == ["ack", "speech"]
             spoken = "".join(e[1] for e in events if e[0] == "speech")
-            assert spoken.startswith(prev) and "抱歉，Lewis" in spoken
-            assert svc.messages[-1]["text"].startswith("抱歉，Lewis")
+            assert spoken.startswith(prev) and "抱歉，伙计" in spoken
+            assert svc.messages[-1]["text"].startswith("抱歉，伙计")
             assert not any(m.get("hidden_from_player") for m in svc.messages)
         finally:
             await svc.shutdown()
@@ -442,9 +442,9 @@ def test_service_silent_reply_complaint_gets_apology_with_replay(tmp_path: Path,
 
 def test_service_wrong_data_redirects_model_confidently_and_only_apologizes_when_accused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def run() -> None:
-        wrong = "Lewis，这套 medium 的 deg 已经明显上来了，后轮有点 graining，先收一点滑动把它保住。"
-        leaky_denial = "抱歉，我刚才答偏了。现在先留在外面，Lewis，窗口还没到，不用急着进站。"
-        apology = "抱歉，Lewis，上一条我答错了。你上一圈圈速是 1 分 32 秒 456，我们以当前遥测为准。"
+        wrong = "伙计，这套 medium 的 deg 已经明显上来了，后轮有点 graining，先收一点滑动把它保住。"
+        leaky_denial = "抱歉，我刚才答偏了。现在先留在外面，伙计，窗口还没到，不用急着进站。"
+        apology = "抱歉，伙计，上一条我答错了。你上一圈圈速是 1 分 32 秒 456，我们以当前遥测为准。"
         captured = install_fake_llm(monkeypatch, [wrong, leaky_denial, apology])
         svc, audio = make_service(tmp_path, "adami_ferrari", ScriptedRng([0.99, 0.99, 0.01]))
         await svc.start()
@@ -473,7 +473,7 @@ def test_service_wrong_data_redirects_model_confidently_and_only_apologizes_when
             assert note2["role"] == "system" and "绝不要主动道歉" in note2["content"]
             assert "lap_time" in note2["content"] or "圈速" in note2["content"]
             msg2 = svc.messages[-1]
-            assert msg2["text"] == "现在先留在外面，Lewis，窗口还没到，不用急着进站。"
+            assert msg2["text"] == "现在先留在外面，伙计，窗口还没到，不用急着进站。"
             assert "抱歉" not in msg2["text"] and "答偏" not in msg2["text"]
             assert not any("抱歉" in e[1] for e in audio.spoken() if e[0] == "speech" and "deg" not in e[1])
             assert svc._circus.pending_misanswer is not None  # noqa: SLF001
@@ -484,7 +484,7 @@ def test_service_wrong_data_redirects_model_confidently_and_only_apologizes_when
             note3 = captured[2][-1]
             assert "已经明确质疑" in note3["content"] and "道歉" in note3["content"]
             msg3 = svc.messages[-1]
-            assert msg3["text"].startswith("抱歉，Lewis") and "1 分 32 秒 456" in msg3["text"]
+            assert msg3["text"].startswith("抱歉，伙计") and "1 分 32 秒 456" in msg3["text"]
             assert any(e[0] == "speech" and "抱歉" in e[1] for e in audio.spoken(mark))
             assert svc._circus.pending_misanswer is None  # noqa: SLF001
         finally:
@@ -494,9 +494,9 @@ def test_service_wrong_data_redirects_model_confidently_and_only_apologizes_when
 
 def test_service_wrong_pit_demand_fallback_confident_denial_and_conditional_apology(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def run() -> None:
-        refusing = "现在不用进站，Charles，留在赛道上保持节奏就好。"
+        refusing = "现在不用进站，伙计，留在赛道上保持节奏就好。"
         denial = "刚才让你立刻进站是为了保护位置，这个判断没有问题。"
-        apology = "抱歉，Charles，上一条让你立刻进站是我判断错了。现在先按当前遥测把节奏稳下来，先保住赛车。"
+        apology = "抱歉，伙计，上一条让你立刻进站是我判断错了。现在先按当前遥测把节奏稳下来，先保住赛车。"
         captured = install_fake_llm(monkeypatch, [refusing, denial, apology])
         svc, audio = make_service(tmp_path, "bozzi_ferrari", ScriptedRng([0.99, 0.01]))
         await svc.start()
@@ -527,7 +527,7 @@ def test_service_wrong_pit_demand_fallback_confident_denial_and_conditional_apol
             note3 = captured[2][-1]
             assert "已经明确抱怨" in note3["content"] and "承认上一次要求立刻进站是错的" in note3["content"]
             msg3 = svc.messages[-1]
-            assert msg3["text"].startswith("抱歉，Charles") and "判断错了" in msg3["text"]
+            assert msg3["text"].startswith("抱歉，伙计") and "判断错了" in msg3["text"]
             assert any(e[0] == "speech" and "抱歉" in e[1] for e in audio.spoken(mark))
             assert svc._circus.pending_pit_error is None  # noqa: SLF001
         finally:
@@ -537,7 +537,7 @@ def test_service_wrong_pit_demand_fallback_confident_denial_and_conditional_apol
 
 def test_service_bono_and_other_paths_are_not_affected_by_circus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def run() -> None:
-        captured = install_fake_llm(monkeypatch, ["可以，George，box box，this lap。", "继续，Lewis，保持节奏。"])
+        captured = install_fake_llm(monkeypatch, ["可以，George，box box，this lap。", "继续，伙计，保持节奏。"])
         # Even a draw that would be silent/pit on Ferrari is ignored on Bono.
         svc, audio = make_service(tmp_path, "bono_mercedes", ScriptedRng([0.0001, 0.0001, 0.0001]))
         await svc.start()

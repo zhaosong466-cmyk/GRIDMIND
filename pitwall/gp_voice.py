@@ -158,7 +158,7 @@ _FALLBACK_GROUPS: list[tuple[tuple[str, ...], list[str]]] = [
     (("安全车", "safety car", "sc窗口"), ["sc_window_go"]),
     (("杆位", "pole", "杆位拿下", "排位第一"), ["praise_pole"]),
     (("夺冠", "赢了", "冠军", "胜利", "赢啦", "第一冲线", "世界冠军"), ["praise_brilliant_drive"]),
-    (("无敌", "统治", "没人能追", "碰不到"), ["praise_untouchable"]),
+    (("无敌", "统治", "没人能追", "碰不到"), ["praise_pure_class"]),
     (("mega", "好圈", "飞得好", "这圈快", "飞驰圈成功", "单圈漂亮"), ["praise_mega_lap"]),
     (("大师级", "完美发挥", "精彩绝伦"), ["praise_pure_class"]),
     (("遗憾", "没赢", "尽力了", "安慰", "输给", "没拿到"), ["comfort_head_high"]),
@@ -169,12 +169,12 @@ _FALLBACK_GROUPS: list[tuple[tuple[str, ...], list[str]]] = [
     (("电量", "ers", "回收", "放电", "能量", "电机"), ["energy_gap_mgmt"]),
     (("天气", "下雨", "雨点", "变天", "干胎雨胎"), ["weather_changing"]),
     (("undercut", "进站", "换胎", "box", "进pit", "维修区"), ["box_understood"]),
-    (("留在外面", "不进站", "跑长", "延长 stint", "延长stint", "多跑两圈", "拉 stint"), ["tyre_longer_keep_top"]),
-    (("defend", "防守", "守位置", "内线", "挡住后车"), ["hold_inside"]),
-    (("稳住位置", "保持位置", "hold position"), ["hold_position"]),
+    (("留在外面", "不进站", "跑长", "延长 stint", "延长stint", "多跑两圈", "拉 stint"), ["tyre_plan_mgmt"]),
+    (("defend", "防守", "守位置", "内线", "挡住后车"), ["fight_to_end"]),
+    (("稳住位置", "保持位置", "hold position"), ["tough_work_ahead"]),
     (("全力推", "push", "推进", "放开", "可以推吗", "加速"), ["push_free_now"]),
-    (("stint", "跑完这段", "坚持跑完"), ["stint_finish_it"]),
-    (("pace", "节奏不错", "跑得不错", "追近"), ["pace_better_late"]),
+    (("stint", "跑完这段", "坚持跑完"), ["tyre_plan_mgmt"]),
+    (("pace", "节奏不错", "跑得不错", "追近"), ["praise_mega_lap"]),
 ]
 
 
@@ -207,7 +207,7 @@ def local_select(query_text: str, trigger: dict[str, Any] | None = None, snapsho
                 add("push_free_now")
 
     if not chosen:
-        add("ack_copy_max")
+        add("ack_copy_understood")
 
     # On direct pit/undercut questions or explicit asks to act, pair an action with push if room
     if max_clips >= 2 and len(chosen) == 1:

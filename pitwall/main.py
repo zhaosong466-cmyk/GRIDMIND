@@ -32,6 +32,7 @@ from .assets import AssetError, AUDIO_SLOTS, BRANDING_SLOTS, branding_state, det
 from .career import CareerError, CareerStore, CareerValidationError
 from .config import CACHE_DIR, CONFIG_PATH, CUSTOM_AUDIO_DIR, CUSTOM_BRANDING_DIR, DATA_DIR, LOG_DIR, STATIC_DIR, Config
 from .service import EngineerService
+from .styles import get_style
 from .telemetry.parser import parse_packet
 from .telemetry.simulation import DemoSimulation
 from .telemetry.state import RaceState
@@ -646,16 +647,25 @@ class GridMindServer:
 
     async def _api_gp_voice_catalog(self, request: web.Request) -> web.Response:
         from . import gp_voice
-        clips = gp_voice.catalog_summary()
-        return self._jok(ok=True, count=len(clips), clips=clips)
+        from . import radio_voice
+        style_id = str(request.query.get("style_id") or "gp_audio_replay")
+        pack_id = radio_voice.pack_id_for_style(style_id)
+        voice = radio_voice.PackAdapter(pack_id) if pack_id else gp_voice
+        clips = voice.catalog_summary()
+        label = str(voice.load_pack().get("engineer_label") or ("GP" if not pack_id else ""))
+        return self._jok(ok=True, style_id=style_id, engineer_label=label, count=len(clips), clips=clips)
 
     async def _api_gp_voice_audio(self, request: web.Request) -> web.Response:
         from . import gp_voice
+        from . import radio_voice
         clip_id = str(request.match_info.get("clip_id") or "")
         # Reject path-like IDs immediately; only exact catalog IDs resolve.
         if "/" in clip_id or "\\" in clip_id or ".." in clip_id:
             return self._jerr("无效片段 ID", status=400)
-        p = gp_voice.clip_mp3_path(clip_id)
+        style_id = str(request.query.get("style_id") or "gp_audio_replay")
+        pack_id = radio_voice.pack_id_for_style(style_id)
+        voice = radio_voice.PackAdapter(pack_id) if pack_id else gp_voice
+        p = voice.clip_mp3_path(clip_id)
         if p is None:
             return self._jerr("原声片段不存在", status=404)
         return web.FileResponse(p, headers={"Content-Type": "audio/mpeg", "Cache-Control": "private, max-age=3600"})
@@ -664,7 +674,11 @@ class GridMindServer:
         body = await self._read_json(request)
         raw = body.get("clip_ids")
         ids = raw if isinstance(raw, list) else ([raw] if isinstance(raw, str) else [])
-        result = await self.service.replay_gp_clips([str(x) for x in ids])
+        style_id = str(body.get("style_id") or "")
+        if not style_id:
+            current = str(self.config.get("dialogue_style") or "")
+            style_id = current if getattr(get_style(current), "kind", "") == "gp_audio_replay" else "gp_audio_replay"
+        result = await self.service.replay_gp_clips([str(x) for x in ids], style_id=style_id)
         if result.get("ok"):
             return self._jok(ok=True, message=str(result.get("message") or "正在播放原声"))
         return self._jerr(str(result.get("message") or "原声播放失败"), status=503)

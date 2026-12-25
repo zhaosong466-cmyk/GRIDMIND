@@ -15,12 +15,24 @@ from typing import Any
 from .base import DialogueStyle
 from .default import DEFAULT_STYLE
 from .adami_ferrari import ADAMI_FERRARI_STYLE
+from .adami_ferrari_en import ADAMI_FERRARI_EN_STYLE
 from .bono_mercedes import BONO_MERCEDES_STYLE
+from .bono_mercedes_en import BONO_MERCEDES_EN_STYLE
 from .bozzi_ferrari import BOZZI_FERRARI_STYLE
+from .bozzi_ferrari_en import BOZZI_FERRARI_EN_STYLE
+from ..driver_names import redact_original_driver_names
 from .gp_audio_replay import GP_AUDIO_REPLAY_STYLE
 from .gp_lambiase import GP_LAMBIASE_STYLE
 from .gp_lambiase_en import GP_LAMBIASE_EN_STYLE
+from .marcus_mercedes import MARCUS_MERCEDES_STYLE
+from .marcus_mercedes_en import MARCUS_MERCEDES_EN_STYLE
 from .original_english import ORIGINAL_ENGLISH_STYLE
+from .radio_replays import (
+    ADAMI_AUDIO_REPLAY_STYLE,
+    BONO_AUDIO_REPLAY_STYLE,
+    BOZZI_AUDIO_REPLAY_STYLE,
+    MARCUS_AUDIO_REPLAY_STYLE,
+)
 
 DEFAULT_STYLE_ID = "default"
 
@@ -29,11 +41,20 @@ STYLE_REGISTRY: dict[str, DialogueStyle] = {
         DEFAULT_STYLE,
         GP_LAMBIASE_STYLE,
         GP_LAMBIASE_EN_STYLE,
-        BONO_MERCEDES_STYLE,
-        ADAMI_FERRARI_STYLE,
-        BOZZI_FERRARI_STYLE,
-        ORIGINAL_ENGLISH_STYLE,
         GP_AUDIO_REPLAY_STYLE,
+        MARCUS_MERCEDES_STYLE,
+        MARCUS_MERCEDES_EN_STYLE,
+        MARCUS_AUDIO_REPLAY_STYLE,
+        BONO_MERCEDES_STYLE,
+        BONO_MERCEDES_EN_STYLE,
+        BONO_AUDIO_REPLAY_STYLE,
+        ADAMI_FERRARI_STYLE,
+        ADAMI_FERRARI_EN_STYLE,
+        ADAMI_AUDIO_REPLAY_STYLE,
+        BOZZI_FERRARI_STYLE,
+        BOZZI_FERRARI_EN_STYLE,
+        BOZZI_AUDIO_REPLAY_STYLE,
+        ORIGINAL_ENGLISH_STYLE,
     )
 }
 
@@ -195,7 +216,59 @@ def mock_style_reply(
             return f"演示（GP风格）：看了一眼赛况，暂时不用变。{label or '当前节奏'}保持住，有窗口我会直接叫你。"
         return "演示（GP风格）：收到，听到了。先按现在的节奏跑，别分心，数字和窗口我帮你盯着。"
 
-    if st.id in {"bono_mercedes", "adami_ferrari", "bozzi_ferrari"}:
+    if st.id in {"marcus_mercedes_en", "bono_mercedes_en", "adami_ferrari_en", "bozzi_ferrari_en"}:
+        label = str((trigger or {}).get("label", ""))
+        detail = str((trigger or {}).get("detail", ""))
+        q = f"{user_text or ''} {label} {detail}".strip()
+        low = q.lower()
+        live = bool((snap or {}).get("live"))
+        if not live:
+            return "Demo (English TTS): Telemetry is not connected yet, so I'm waiting for data before we talk."
+        if any(k in low for k in ("undercut", "box", "pit", "进站", "窗口", "strategy")):
+            return {
+                "marcus_mercedes_en": "Demo (Marcus English TTS): Yes, box box this lap. Window is clean, mate. Fresh tyres, then push on the exit.",
+                "bono_mercedes_en": "Demo (Bono English TTS): Yes, mate, box box this lap. The window is here, fresh tyres, then go again.",
+                "adami_ferrari_en": "Demo (Adami English TTS): Yes, box this lap. We have the window. Normal procedure, then push.",
+                "bozzi_ferrari_en": "Demo (Bozzi English TTS): Yes, box this lap. Medium tyre, normal procedure, then full push, full push, please.",
+            }[st.id]
+        if any(k in low for k in ("tyre", "tyres", "grip", "deg", "graining", "轮胎", "抓地", "胎")):
+            return {
+                "marcus_mercedes_en": "Demo (Marcus English TTS): Understood, mate, we'll look. Keep cool, you're good. Tell me how it feels on entry.",
+                "bono_mercedes_en": "Demo (Bono English TTS): Okay, copy, mate. Let me have a look through that. Is it entry or exit? We'll find it together.",
+                "adami_ferrari_en": "Demo (Adami English TTS): Understood, I'm taking a look. Tell me what you feel and we'll work through it.",
+                "bozzi_ferrari_en": "Demo (Bozzi English TTS): We are seeing higher deg than expected on the medium, with graining. Ease the sliding, mate.",
+            }[st.id]
+        if any(k in low for k in ("safety", "vsc", "red flag", "安全车", "红旗")):
+            return {
+                "marcus_mercedes_en": "Demo (Marcus English TTS): Safety Car, Safety Car. Hold your delta and listen for my call. Stay calm, mate.",
+                "bono_mercedes_en": "Demo (Bono English TTS): Red flag, red flag, mate. Bring the speed down and follow race control. I'm here.",
+                "adami_ferrari_en": "Demo (Adami English TTS): Safety Car. Easy now, hold your delta and listen to race control. We stay calm.",
+                "bozzi_ferrari_en": "Demo (Bozzi English TTS): Safety Car. Hold the delta and keep the car stable. We'll tell you the plan.",
+            }[st.id]
+        if any(k in low for k in ("mistake", "sorry", "lock", "mistake", "撞", "失误", "锁死")):
+            return {
+                "marcus_mercedes_en": "Demo (Marcus English TTS): Keep cool, mate, you're good. It's gone. Reset, next lap is clean.",
+                "bono_mercedes_en": "Demo (Bono English TTS): Hey, mate, you're okay. No worries, that's no problem. We'll try again next lap.",
+                "adami_ferrari_en": "Demo (Adami English TTS): Okay, don't stay there. It's gone. Next lap we go again, mate.",
+                "bozzi_ferrari_en": "Demo (Bozzi English TTS): It's done. Don't think about it. We'll try again next lap and keep pushing.",
+            }[st.id]
+        if any(k in low for k in ("win", "won", "pole", "p1", "podium", "杆位", "赢了", "领奖台")):
+            return {
+                "marcus_mercedes_en": "Demo (Marcus English TTS): Get in there! Yes, brilliant drive, brilliant job, mate. Enjoy it.",
+                "bono_mercedes_en": "Demo (Bono English TTS): Yes, boy! P1, mate! Well done, lad! Oh my goodness indeed!",
+                "adami_ferrari_en": "Demo (Adami English TTS): P1, baby! That was master class. Beautiful lap, mate.",
+                "bozzi_ferrari_en": "Demo (Bozzi English TTS): Yes, P1, mate. Well done, nice drive. That's it, we keep pushing.",
+            }[st.id]
+        if kind == "proactive":
+            return f"Demo ({st.short_label}): {label or 'Current pace is stable'}. Nothing to change right now, mate. I'll tell you the moment that changes."
+        return {
+            "marcus_mercedes_en": "Demo (Marcus English TTS): Copy that, mate. Keep it clean and stay with me. We're doing fine.",
+            "bono_mercedes_en": "Demo (Bono English TTS): Okay, copy, mate. I'm right here. Tell me how the car feels.",
+            "adami_ferrari_en": "Demo (Adami English TTS): Understood. I'm taking a look. Nothing yet, let's focus on our race.",
+            "bozzi_ferrari_en": "Demo (Bozzi English TTS): Received. Keep the rhythm clean and give me your feedback, lap by lap.",
+        }[st.id]
+
+    if st.id in {"marcus_mercedes", "bono_mercedes", "adami_ferrari", "bozzi_ferrari"}:
         label = str((trigger or {}).get("label", ""))
         detail = str((trigger or {}).get("detail", ""))
         q = f"{user_text or ''} {label} {detail}".strip()
@@ -204,28 +277,50 @@ def mock_style_reply(
         phase = str(((snap or {}).get("player") or {}).get("lap_phase_label") or "")
         is_qual = any(k in q for k in ("排位", "q3", "q2", "q1", "飞驰圈", "杆位", "pole", "qualifying")) or (not q and sess_type == "排位赛")
         live = bool((snap or {}).get("live"))
-        if st.id == "bono_mercedes":
+        if st.id == "marcus_mercedes":
             if not live:
-                return "演示（Bono 风格）：遥测还没接上，George。先别急，等数据进来，我再和你一起看。"
+                return "演示（Marcus 风格）：遥测还没接上，George。先别急，等数据进来，我再和你一起看。"
             if is_qual:
                 if any(k in low for k in ("杆位", "pole", "拿到了吗")):
-                    return "演示（Bono 风格）：漂亮，George，杆位！干得好，mate，这一圈太稳了，super job。"
+                    return "演示（Marcus 风格）：漂亮，George，杆位！干得好，mate，这一圈太稳了，super job。"
                 if "出场圈" in q or phase == "出场圈" or any(k in low for k in ("暖胎", "胎带好", "飞驰圈准备")):
-                    return "演示（Bono 风格）：先不急着推，George。把节奏放稳，胎带到位，到该 push 的时候我会叫你。"
-                return "演示（Bono 风格）：知道了，George，别急。这一圈按你的节奏来，我在这边看着，有情况马上告诉你。"
+                    return "演示（Marcus 风格）：先不急着推，George。把节奏放稳，胎带到位，到该 push 的时候我会叫你。"
+                return "演示（Marcus 风格）：知道了，George，别急。这一圈按你的节奏来，我在这边看着，有情况马上告诉你。"
             if any(k in low for k in ("undercut", "进站", "窗口", "策略", "该不该", "box", "pit")):
-                return "演示（Bono 风格）：可以，George，box box，this lap。窗口我们看好了，进去换好胎，出来放心 push。"
+                return "演示（Marcus 风格）：可以，George，box box，this lap。窗口我们看好了，进去换好胎，出来放心 push。"
             if any(k in low for k in ("轮胎", "胎", "抓地", "磨损", "温度", "tyre", "tire", "deg")):
-                return "演示（Bono 风格）：知道了，George，先别急。告诉我是一进弯就滑，还是出弯给油才滑，我们一起看。"
+                return "演示（Marcus 风格）：知道了，George，先别急。告诉我是一进弯就滑，还是出弯给油才滑，我们一起看。"
             if any(k in low for k in ("安全车", "vsc", "红旗", "safety car")):
-                return "演示（Bono 风格）：Safety Car，Safety Car。George，先压住 delta，听我口令，进不进站等我们确认。"
+                return "演示（Marcus 风格）：Safety Car，Safety Car。George，先压住 delta，听我口令，进不进站等我们确认。"
             if any(k in low for k in ("燃油", "省油", "油耗", "fuel")):
-                return "演示（Bono 风格）：油量偏紧，知道了，George。先把节奏稳下来，出弯少滑一点，能省的地方我们一点点省。"
+                return "演示（Marcus 风格）：油量偏紧，知道了，George。先把节奏稳下来，出弯少滑一点，能省的地方我们一点点省。"
             if any(k in low for k in ("撞", "失误", "锁死", "倒霉", "垃圾", "坏了", "sorry", "冲出", "打滑")):
-                return "演示（Bono 风格）：没事，George，keep cool，mate，you're good。那一弯已经过去了，把注意力放回下一圈，你需要我就在。"
+                return "演示（Marcus 风格）：没事，George，keep cool，mate，you're good。那一弯已经过去了，把注意力放回下一圈，你需要我就在。"
             if kind == "proactive":
-                return f"演示（Bono 风格）：George，{label or '赛况稳定'}。我这边看着没问题，保持这个节奏，有变化立刻告诉你。"
-            return "演示（Bono 风格）：收到了，George。稳住节奏，车子有什么感觉直接告诉我，我们一起处理。"
+                return f"演示（Marcus 风格）：George，{label or '赛况稳定'}。我这边看着没问题，保持这个节奏，有变化立刻告诉你。"
+            return "演示（Marcus 风格）：收到了，George。稳住节奏，车子有什么感觉直接告诉我，我们一起处理。"
+        if st.id == "bono_mercedes":
+            if not live:
+                return "演示（Bono 风格）：遥测还没接上，mate。别急，等数据进来，我陪着你一起看。"
+            if is_qual:
+                if any(k in low for k in ("杆位", "pole", "p1", "最快", "拿到了吗")):
+                    return "演示（Bono 风格）：Yes，mate！P1，好样的！Well done，lad，这一圈太棒了。"
+                if "出场圈" in q or phase == "出场圈" or any(k in low for k in ("暖胎", "准备", "飞驰圈")):
+                    return "演示（Bono 风格）：先不急，mate。把节奏做顺，把胎慢慢带到位，到该 push 的时候我会叫你。"
+                return "演示（Bono 风格）：Copy that，mate。别急，我们在一点点找到节奏，下一圈再来。"
+            if any(k in low for k in ("undercut", "进站", "窗口", "策略", "该不该", "box", "pit")):
+                return "演示（Bono 风格）：对，mate，这圈 box box。窗口到了，进来换好胎，出来放心 push。"
+            if any(k in low for k in ("轮胎", "胎", "抓地", "磨损", "温度", "tyre", "tire", "deg")):
+                return "演示（Bono 风格）：嘿，mate，我在看。先告诉我是一进弯就滑，还是给油那一刻才滑，我们把它找出来。"
+            if any(k in low for k in ("安全车", "vsc", "红旗", "safety car")):
+                return "演示（Bono 风格）：听着，mate，红旗，红旗。先收速度回 pit lane，按赛会指示走，别慌。"
+            if any(k in low for k in ("燃油", "省油", "油耗", "fuel")):
+                return "演示（Bono 风格）：收到，mate，油量偏紧。先把节奏稳下来，出弯少滑一点，能省的地方我们一点点省。"
+            if any(k in low for k in ("撞", "失误", "锁死", "倒霉", "垃圾", "坏了", "sorry", "冲出", "打滑")):
+                return "演示（Bono 风格）：嘿，mate，没关系，真没事。别一直想它，下一圈我们再来，你做得很好。"
+            if kind == "proactive":
+                return f"演示（Bono 风格）：{label or '赛况稳定'}，mate。我这边看着没问题，保持这个节奏，有变化马上告诉你。"
+            return "演示（Bono 风格）：Okay，copy，mate。我在这边看着呢，有情况直接告诉我，我们一起处理。"
         if st.id == "adami_ferrari":
             if not live:
                 return "演示（Adami 风格）：Lewis，遥测还没进来，我在等数据。接上之后我马上告诉你情况。"
@@ -274,3 +369,23 @@ def mock_style_reply(
         if kind == "proactive":
             return f"演示（Bozzi 风格）：Charles，{label or '当前节奏'}。数据这边暂时没有异常，保持这个执行，有变化我直接说重点。"
         return "演示（Bozzi 风格）：收到，Charles。先按现在的计划跑，哪一段有损失、需要改什么，我会说具体，不绕弯。"
+
+
+# House rule: every engineer/style response is name-free, including deterministic
+# demo replies.  Keep the readable mock bodies above unchanged and redact at the
+# boundary so live, demo and test callers share one guarantee.
+_mock_style_reply_unfiltered = mock_style_reply
+
+
+def mock_style_reply(
+    style_id: Any,
+    *,
+    kind: str = "reply",
+    trigger: dict[str, Any] | None = None,
+    user_text: str | None = None,
+    snap: dict[str, Any] | None = None,
+) -> str | None:
+    text = _mock_style_reply_unfiltered(style_id, kind=kind, trigger=trigger, user_text=user_text, snap=snap)
+    if text is None:
+        return None
+    return redact_original_driver_names(text, normalize_style_id(style_id))

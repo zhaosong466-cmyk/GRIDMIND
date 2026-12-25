@@ -248,9 +248,11 @@ class AudioEngine:
         style = str(self.config.get("dialogue_style") or "default").strip()
         if style == "gp_lambiase":
             return "gp_baritone"
-        if style in ("gp_audio_replay", "gp_lambiase_en"):
-            # Both use northern English male baritone (~119 Hz natural pitch).
+        if style in ("gp_audio_replay", "gp_lambiase_en") or style.endswith("_en") or style.endswith("_audio_replay"):
+            # Pure English / original replay modes use northern English male (~119 Hz natural pitch).
             return "male_clear"
+        if style == "marcus_mercedes":
+            return "marcus_warm"
         if style == "bono_mercedes":
             return "bono_warm"
         if style == "adami_ferrari":

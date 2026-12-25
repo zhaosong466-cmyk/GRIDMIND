@@ -1,0 +1,346 @@
+{
+  "pack_id": "bono",
+  "engineer_label": "Bono",
+  "name": "GRIDMIND Bono Fixed Voice Pack (2025 Mercedes #12 public team radio excerpts)",
+  "description": "Short original English team-radio excerpts for non-official fan-research role-play. Audio copyrights belong to original rights holders (FOM). Clips with original or rival driver names are excluded.",
+  "clip_count": 16,
+  "total_bytes": 264635,
+  "clips": [
+    {
+      "id": "bono_fastest_on_track",
+      "file": "bono_fastest_on_track.mp3",
+      "duration_s": 1.93,
+      "text_en": "And you're the fastest man on track.",
+      "zh_summary": "硬核肯定：你就是全场最快的人",
+      "tags": [
+        "praise"
+      ],
+      "keywords": [
+        "最快",
+        "速度",
+        "有底气",
+        "信心",
+        "fastest"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "bono_thats_p1",
+      "file": "bono_thats_p1.mp3",
+      "duration_s": 0.94,
+      "text_en": "That's P1.",
+      "zh_summary": "成绩确认：That's P1!",
+      "tags": [
+        "praise",
+        "p1"
+      ],
+      "keywords": [
+        "P1",
+        "杆位",
+        "第一",
+        "排位",
+        "pole"
+      ],
+      "scenes": [
+        "qualifying"
+      ]
+    },
+    {
+      "id": "bono_well_done_lad",
+      "file": "bono_well_done_lad.mp3",
+      "duration_s": 1.35,
+      "text_en": "Well done, lad, huh?",
+      "zh_summary": "为年轻车手骄傲：Well done, lad",
+      "tags": [
+        "praise"
+      ],
+      "keywords": [
+        "干得好",
+        "漂亮",
+        "好圈",
+        "小伙子",
+        "well done"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "bono_getting_somewhere",
+      "file": "bono_getting_somewhere.mp3",
+      "duration_s": 1.26,
+      "text_en": "I think we're getting somewhere.",
+      "zh_summary": "温暖鼓励：我觉得我们正在找到方向",
+      "tags": [
+        "encourage"
+      ],
+      "keywords": [
+        "进步",
+        "方向",
+        "越来越顺",
+        "一点点",
+        "getting somewhere"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "bono_okay_copy",
+      "file": "bono_okay_copy.mp3",
+      "duration_s": 0.94,
+      "text_en": "Okay, copy.",
+      "zh_summary": "秒回确认：Okay, copy",
+      "tags": [
+        "ack"
+      ],
+      "keywords": [
+        "收到",
+        "明白",
+        "确认",
+        "好的",
+        "copy"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "bono_youre_okay",
+      "file": "bono_youre_okay.mp3",
+      "duration_s": 1.38,
+      "text_en": "Okay, mate, you're okay.",
+      "zh_summary": "暖心安抚：Okay, mate, you're okay",
+      "tags": [
+        "comfort"
+      ],
+      "keywords": [
+        "没事",
+        "稳住",
+        "很好",
+        "别怕",
+        "you're okay"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "bono_no_problem",
+      "file": "bono_no_problem.mp3",
+      "duration_s": 1.32,
+      "text_en": "Yeah, no problem, no problem.",
+      "zh_summary": "宽慰：Yeah, no problem",
+      "tags": [
+        "comfort"
+      ],
+      "keywords": [
+        "没问题",
+        "不怪你",
+        "没事",
+        "no problem"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "bono_copy_saw_that",
+      "file": "bono_copy_saw_that.mp3",
+      "duration_s": 2.54,
+      "text_en": "Copy out. Yeah, copy, saw that mate.",
+      "zh_summary": "接住现象：看到了，mate",
+      "tags": [
+        "ack"
+      ],
+      "keywords": [
+        "看到了",
+        "收到",
+        "我看到了",
+        "copy",
+        "saw that"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "bono_nearly_there",
+      "file": "bono_nearly_there.mp3",
+      "duration_s": 4.04,
+      "text_en": "Yeah, copy, yeah, it was nearly there, mate, but great job.",
+      "zh_summary": "惜败也肯定：就差那么一点，但做得很棒",
+      "tags": [
+        "praise"
+      ],
+      "keywords": [
+        "差一点",
+        "就差一点",
+        "很接近",
+        "已经很好",
+        "great job"
+      ],
+      "scenes": [
+        "qualifying",
+        "race"
+      ]
+    },
+    {
+      "id": "bono_looking_into_that",
+      "file": "bono_looking_into_that.mp3",
+      "duration_s": 1.51,
+      "text_en": "Yeah, we're just looking into that.",
+      "zh_summary": "正在调查：我们正在看这件事",
+      "tags": [
+        "investigate"
+      ],
+      "keywords": [
+        "在查",
+        "调查",
+        "看一下",
+        "原因",
+        "looking into"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "bono_tailwind_gust",
+      "file": "bono_tailwind_gust.mp3",
+      "duration_s": 3.36,
+      "text_en": "Yeah, that was, yeah, tailwind gust, tailwind gust there.",
+      "zh_summary": "简单解释：那里有尾风阵风",
+      "tags": [
+        "technical"
+      ],
+      "keywords": [
+        "尾风",
+        "阵风",
+        "没抓地",
+        "风",
+        "tailwind",
+        "gust"
+      ],
+      "scenes": [
+        "qualifying",
+        "race"
+      ]
+    },
+    {
+      "id": "bono_oh_my_goodness",
+      "file": "bono_oh_my_goodness.mp3",
+      "duration_s": 1.83,
+      "text_en": "Oh my goodness indeed.",
+      "zh_summary": "惊喜感叹：Oh my goodness indeed",
+      "tags": [
+        "triumph",
+        "humour"
+      ],
+      "keywords": [
+        "天啊",
+        "兴奋",
+        "太好了",
+        "高光",
+        "oh my goodness"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "bono_p2_boy",
+      "file": "bono_p2_boy.mp3",
+      "duration_s": 2.63,
+      "text_en": "Yeah, boy, P2, mate.",
+      "zh_summary": "领奖台狂喜：Yes, boy, P2, mate!",
+      "tags": [
+        "triumph",
+        "p2"
+      ],
+      "keywords": [
+        "P2",
+        "领奖台",
+        "第二名",
+        "boy P2"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "bono_investigating_penalty",
+      "file": "bono_investigating_penalty.mp3",
+      "duration_s": 2.44,
+      "text_en": "We don't understand, but we're investigating.",
+      "zh_summary": "面对罚时：我们也不明白，但正在调查",
+      "tags": [
+        "penalty",
+        "investigate"
+      ],
+      "keywords": [
+        "罚时",
+        "不理解",
+        "调查",
+        "判罚",
+        "为什么",
+        "investigating"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "bono_red_flag",
+      "file": "bono_red_flag.mp3",
+      "duration_s": 1.51,
+      "text_en": "Red flag, red flag.",
+      "zh_summary": "红旗短重复：Red flag, red flag",
+      "tags": [
+        "red_flag",
+        "safety"
+      ],
+      "keywords": [
+        "红旗",
+        "red flag",
+        "中止",
+        "停下来"
+      ],
+      "scenes": [
+        "qualifying",
+        "race"
+      ]
+    },
+    {
+      "id": "bono_no_worries",
+      "file": "bono_no_worries.mp3",
+      "duration_s": 3.01,
+      "text_en": "Yeah, no worries, that's fine, that's no problem.",
+      "zh_summary": "体谅安抚：No worries, that's fine, that's no problem",
+      "tags": [
+        "comfort"
+      ],
+      "keywords": [
+        "没事",
+        "不要紧",
+        "没关系",
+        "不担心",
+        "no worries"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    }
+  ]
+}

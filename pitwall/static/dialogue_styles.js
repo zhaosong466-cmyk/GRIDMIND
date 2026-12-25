@@ -12,6 +12,8 @@
   let busy = false;
   let toastTimer = null;
   let voicePack = [];
+  let voicePackLabel = '';
+  let voicePackFor = '';
   let packLoaded = false;
   let lastTrialResultText = '';
   let playingSeq = [];
@@ -90,8 +92,9 @@
     step();
   }
 
-  function playPackIds(ids, message) {
-    const urls = (ids || []).map((id) => `/api/gp-voice/audio/${encodeURIComponent(id)}`);
+  function playPackIds(ids, message, styleId) {
+    const q = styleId ? `?style_id=${encodeURIComponent(styleId)}` : '';
+    const urls = (ids || []).map((id) => `/api/gp-voice/audio/${encodeURIComponent(id)}${q}`);
     playUrlsSeq(urls);
     if (message) showToast(message, 'ok');
   }
@@ -160,9 +163,11 @@
     const grid = $('voicePackGrid');
     grid.textContent = '';
     $('voicePackCount').textContent = `${voicePack.length} 段`;
+    $('voicePackTitle').textContent = `固定 ${voicePackLabel || '工程师'} 英文原声库`;
     for (const c of voicePack) {
       const row = el('div', 'ds-pack-item');
-      row.setAttribute('data-audio-url', `/api/gp-voice/audio/${encodeURIComponent(c.id)}`);
+      const audioUrl = c.audio_url || `/api/gp-voice/audio/${encodeURIComponent(c.id)}?style_id=${encodeURIComponent(selectedId)}`;
+      row.setAttribute('data-audio-url', audioUrl);
       const info = el('div');
       info.appendChild(el('b', '', c.zh_summary || c.text_en));
       info.appendChild(el('span', 'en', c.text_en || ''));
@@ -170,7 +175,7 @@
       const btn = el('button', 'ds-pack-play', '▶ 播放');
       btn.type = 'button';
       btn.addEventListener('click', () => {
-        playUrlsSeq([{ url: `/api/gp-voice/audio/${encodeURIComponent(c.id)}` }]);
+        playUrlsSeq([{ url: audioUrl }]);
       });
       row.append(info, btn);
       grid.appendChild(row);
@@ -218,7 +223,7 @@
     applyBtn.className = 'ds-btn ds-btn--orange' + (isCurrent ? ' is-current' : '');
     applyBtn.disabled = isCurrent || busy;
 
-    $('ttsBtn').textContent = isPack ? '试听 GP 原声（Box + Push）' : '试听代表语音';
+    $('ttsBtn').textContent = isPack ? '试听代表原声' : '试听代表语音';
 
     const tags = $('dTags');
     tags.textContent = '';
@@ -227,6 +232,11 @@
     const prov = st.provenance || {};
     $('dProvenanceNote').textContent = prov.note || '该风格由内置工程师提示词驱动，不叠加额外风格层。';
     $('dTermsNote').textContent = prov.terms_note || '朗读由本地双语 Piper 语音引擎完成：中文正文与英文术语分别使用对应声线合成。';
+    if (isPack) {
+      const packSlug = String(st.voice_pack_id || 'gp').toUpperCase();
+      $('voicePackEyebrow').textContent = `ORIGINAL ${packSlug} VOICE PACK`;
+      $('voicePackTitle').textContent = `固定 ${packSlug === 'GP' ? 'GP' : packSlug} 英文原声库`;
+    }
 
     const statsDl = $('dStats');
     statsDl.textContent = '';
@@ -253,15 +263,15 @@
       box.appendChild(dBubble);
 
       const eBubble = el('div', 'ds-bubble-eng');
-      eBubble.appendChild(el('div', 'ds-bubble-role', isPack ? 'GP CLIPS · AI 选段映射结果' : 'ENGINEER · 此风格工程师'));
+      eBubble.appendChild(el('div', 'ds-bubble-role', isPack ? `${String(st.voice_pack_id || 'gp').toUpperCase()} CLIPS · AI 选段映射结果` : 'ENGINEER · 此风格工程师'));
       const lineRow = el('div', 'ds-eng-line');
       lineRow.appendChild(el('div', '', item.engineer || ''));
       const sBtn = el('button', 'ds-speak-btn');
       sBtn.type = 'button';
-      sBtn.title = item.clip_id ? '试听这条映射到的真实 GP 原声' : '用本地语音试听这句（自动中英混读）';
+      sBtn.title = item.clip_id ? '试听这条映射到的真实英文原声' : '用本地语音试听这句（自动中英混读）';
       sBtn.appendChild(speakerSvg());
       sBtn.addEventListener('click', () => {
-        if (item.clip_id) playPackIds([item.clip_id]);
+        if (item.clip_id) playPackIds([item.clip_id], '', st.id);
         else playTts(st.id, String(item.engineer || '').slice(0, 118));
       });
       lineRow.appendChild(sBtn);
@@ -273,8 +283,16 @@
 
     $('voicePackCard').hidden = !isPack;
     if (isPack) {
-      renderVoicePackGrid();
-      if (!packLoaded) loadVoicePack();
+      if (voicePackFor !== st.id) {
+        voicePack = [];
+        voicePackLabel = '';
+        packLoaded = false;
+        renderVoicePackGrid();
+        loadVoicePack();
+      } else {
+        renderVoicePackGrid();
+        if (!packLoaded) loadVoicePack();
+      }
     }
     if (!busy) {
       $('trialRunBtn').textContent = isPack ? '让 AI 归纳并选段' : '调用模型试跑';
@@ -289,10 +307,14 @@
 
   async function loadVoicePack() {
     try {
-      const d = await apiGet('/api/gp-voice');
-      voicePack = Array.isArray(d.clips) ? d.clips : [];
-      packLoaded = true;
       const st = currentStyle();
+      if (!st) return;
+      const d = await apiGet(`/api/gp-voice?style_id=${encodeURIComponent(st.id)}`);
+      if (!currentStyle() || currentStyle().id !== st.id) return;
+      voicePack = Array.isArray(d.clips) ? d.clips : [];
+      voicePackLabel = d.engineer_label || st.short_label || '';
+      voicePackFor = st.id;
+      packLoaded = true;
       if (st && st.kind === 'gp_audio_replay' && !$('voicePackCard').hidden) renderVoicePackGrid();
     } catch (_err) { /* toast on user click */ }
   }
@@ -305,7 +327,7 @@
       if (apiReady) {
         pill.textContent = '真实模型选段 · 只选固定原声';
         pill.dataset.tone = 'live';
-        $('trialHint').textContent = '给一句模拟场上需求，AI 会理解需求后归纳并选出 1–3 段固定 GP 原声。页面不自动在你的扬声器里播（可点下方按钮试听选中的原声）；切到正式对话后将在游戏音频引擎播放原声。';
+        $('trialHint').textContent = '给一句模拟场上需求，AI 会理解需求后归纳并选出 1–3 段固定英文原声。页面不自动在你的扬声器里播（可点下方按钮试听选中的原声）；切到正式对话后将在游戏音频引擎播放原声。';
       } else {
         pill.textContent = serverMock ? '演示模式 · 本地规则选段' : '未配置模型 API · 本地规则选段';
         pill.dataset.tone = 'mock';
@@ -479,7 +501,11 @@
     $('retryBtn').addEventListener('click', loadAll);
     $('ttsBtn').addEventListener('click', () => {
       const st = currentStyle();
-      if (st && st.kind === 'gp_audio_replay') playPackIds(['box_understood', 'push_free_now']);
+      if (st && st.kind === 'gp_audio_replay') {
+        if (st.id === 'gp_audio_replay') playPackIds(['box_understood', 'push_free_now'], '', st.id);
+        else if (voicePackFor === st.id && voicePack.length) playPackIds(voicePack.slice(0, 2).map((c) => c.id), '', st.id);
+        else playTts(st.id, '');
+      }
       else playTts(selectedId, '');
     });
     $('trialRunBtn').addEventListener('click', runTrial);

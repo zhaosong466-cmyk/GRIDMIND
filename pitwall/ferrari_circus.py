@@ -18,7 +18,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-FERRARI_CIRCUS_IDS = frozenset({"adami_ferrari", "bozzi_ferrari"})
+FERRARI_CIRCUS_IDS = frozenset({"adami_ferrari", "bozzi_ferrari", "adami_ferrari_en", "bozzi_ferrari_en"})
 STALL_RATE = 0.05
 SILENT_RATE = 0.01
 MISROUTE_RATE = 0.10
@@ -29,8 +29,10 @@ STALL_DELAY_RANGE_S = (2.5, 4.5)
 # They are intentionally confident about the wrong pit call; the page openly
 # warns that this is a circus performance, never real Ferrari advice.
 PIT_TRAP_FALLBACKS = {
-    "adami_ferrari": "Lewis，现在进站，box，this lap。轮胎和窗口都已经到点了，这就是最好的决定，马上进来换胎。",
-    "bozzi_ferrari": "Charles，box this lap，现在进站换胎。窗口已经到点了，这是最正确的选择，不要犹豫，按这个执行。",
+    "adami_ferrari": "听着，现在进站，box，this lap。轮胎和窗口都已经到点了，这就是最好的决定，马上进来换胎。",
+    "bozzi_ferrari": "听好了，box this lap，现在进站换胎。窗口已经到点了，这是最正确的选择，不要犹豫，按这个执行。",
+    "adami_ferrari_en": "Listen, box, now this lap. The tyres and the window are there. This is the right call, come in and box now.",
+    "bozzi_ferrari_en": "Box this lap, now. The window is here. This is absolutely the right call, no hesitation, bring it in.",
 }
 
 

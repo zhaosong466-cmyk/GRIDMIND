@@ -1,0 +1,383 @@
+{
+  "pack_id": "marcus",
+  "engineer_label": "Marcus",
+  "name": "GRIDMIND Marcus Fixed Voice Pack (2025 Mercedes #63 public team radio excerpts)",
+  "description": "Short original English team-radio excerpts for non-official fan-research role-play. Audio copyrights belong to original rights holders (FOM). Clips with original or rival driver names are excluded.",
+  "clip_count": 18,
+  "total_bytes": 393873,
+  "clips": [
+    {
+      "id": "marcus_good_skills",
+      "file": "marcus_good_skills.mp3",
+      "duration_s": 0.9,
+      "text_en": "Good skills, mate.",
+      "zh_summary": "夸基础驾驶技术：Good skills, mate（真有你的）",
+      "tags": [
+        "praise"
+      ],
+      "keywords": [
+        "好样的",
+        "漂亮",
+        "赞",
+        "有技术",
+        "good skills"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "marcus_take_a_look",
+      "file": "marcus_take_a_look.mp3",
+      "duration_s": 3.08,
+      "text_en": "I suspect so, but yeah, we'll take a look.",
+      "zh_summary": "我们看一下：会在数据里查一遍",
+      "tags": [
+        "investigate"
+      ],
+      "keywords": [
+        "看一下",
+        "查一下",
+        "调查",
+        "我们在看",
+        "看数据"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "marcus_copy_that",
+      "file": "marcus_copy_that.mp3",
+      "duration_s": 0.62,
+      "text_en": "Copy that.",
+      "zh_summary": "短确认：Copy that（收到）",
+      "tags": [
+        "ack"
+      ],
+      "keywords": [
+        "收到",
+        "明白",
+        "确认",
+        "知道了",
+        "copy"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "marcus_understood_look",
+      "file": "marcus_understood_look.mp3",
+      "duration_s": 1.0,
+      "text_en": "Understood, we'll look.",
+      "zh_summary": "收到，我们会看一下",
+      "tags": [
+        "ack",
+        "investigate"
+      ],
+      "keywords": [
+        "收到",
+        "明白",
+        "查一下",
+        "看一下",
+        "我们在看"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "marcus_invert_positions",
+      "file": "marcus_invert_positions.mp3",
+      "duration_s": 3.4,
+      "text_en": "So invert positions, we will invert positions, we will do it now.",
+      "zh_summary": "车队指令：交换位置，现在就执行",
+      "tags": [
+        "team_order"
+      ],
+      "keywords": [
+        "换位置",
+        "交换位置",
+        "车队指令",
+        "让车",
+        "invert"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "marcus_pole_super_job",
+      "file": "marcus_pole_super_job.mp3",
+      "duration_s": 3.85,
+      "text_en": "That's it, mate, well done, pole position, super job.",
+      "zh_summary": "杆位肯定：Well done, pole position, super job",
+      "tags": [
+        "praise",
+        "pole"
+      ],
+      "keywords": [
+        "杆位",
+        "pole",
+        "P1",
+        "排位第一",
+        "干得好"
+      ],
+      "scenes": [
+        "qualifying"
+      ]
+    },
+    {
+      "id": "marcus_give_it_a_go",
+      "file": "marcus_give_it_a_go.mp3",
+      "duration_s": 1.03,
+      "text_en": "Yep, let's give it a go.",
+      "zh_summary": "鼓励尝试：好，那就试试",
+      "tags": [
+        "encourage"
+      ],
+      "keywords": [
+        "试试",
+        "试一下",
+        "来吧",
+        "就开始",
+        "give it a go"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "marcus_keep_cool",
+      "file": "marcus_keep_cool.mp3",
+      "duration_s": 1.51,
+      "text_en": "Keep cool, mate, you're good.",
+      "zh_summary": "安抚：Keep cool, mate, you're good",
+      "tags": [
+        "comfort"
+      ],
+      "keywords": [
+        "稳住",
+        "别急",
+        "没事",
+        "冷静",
+        "keep cool"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "marcus_tyre_feedback",
+      "file": "marcus_tyre_feedback.mp3",
+      "duration_s": 6.34,
+      "text_en": "Just feedback your thoughts on the tyres, keep me thinking, too wet or slick tyres.",
+      "zh_summary": "听取轮胎反馈：太湿还是能继续用干胎，告诉我感觉",
+      "tags": [
+        "tyre",
+        "feedback"
+      ],
+      "keywords": [
+        "轮胎",
+        "胎",
+        "抓地",
+        "太湿",
+        "半雨胎",
+        "干胎",
+        "反馈"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "marcus_track_limits",
+      "file": "marcus_track_limits.mp3",
+      "duration_s": 0.84,
+      "text_en": "Track limits here.",
+      "zh_summary": "提醒：这里注意赛道限制",
+      "tags": [
+        "warning",
+        "track_limits"
+      ],
+      "keywords": [
+        "赛道限制",
+        "track limits",
+        "出界",
+        "边界"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "marcus_free_to_overtake",
+      "file": "marcus_free_to_overtake.mp3",
+      "duration_s": 1.58,
+      "text_en": "Okay, well you're free to overtake.",
+      "zh_summary": "放行进攻：可以超车了",
+      "tags": [
+        "attack"
+      ],
+      "keywords": [
+        "超车",
+        "进攻",
+        "可以超",
+        "overtake",
+        "free"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "marcus_wait_for_drs",
+      "file": "marcus_wait_for_drs.mp3",
+      "duration_s": 3.91,
+      "text_en": "Yeah, once we do it, you have to wait until I tell you you can use DRS.",
+      "zh_summary": "DRS 使用条件：等我明确通知后才能用",
+      "tags": [
+        "drs"
+      ],
+      "keywords": [
+        "DRS",
+        "尾翼",
+        "能用吗",
+        "等口令",
+        "override"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "marcus_brilliant_drive",
+      "file": "marcus_brilliant_drive.mp3",
+      "duration_s": 1.45,
+      "text_en": "Yeah, it's such a brilliant drive.",
+      "zh_summary": "夸驾驶：it's such a brilliant drive",
+      "tags": [
+        "praise"
+      ],
+      "keywords": [
+        "精彩",
+        "开得好",
+        "厉害的驾驶",
+        "brilliant"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "marcus_affirm_same_thing",
+      "file": "marcus_affirm_same_thing.mp3",
+      "duration_s": 2.31,
+      "text_en": "Yeah, AFIRM, I was just going to say the same thing.",
+      "zh_summary": "赞同车手：我正想说一样的话",
+      "tags": [
+        "agree"
+      ],
+      "keywords": [
+        "同意",
+        "我也这么想",
+        "正要说",
+        "affirm",
+        "是的"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "marcus_be_alright",
+      "file": "marcus_be_alright.mp3",
+      "duration_s": 1.26,
+      "text_en": "I think you'll be alright.",
+      "zh_summary": "宽心：我觉得你会没事的",
+      "tags": [
+        "comfort"
+      ],
+      "keywords": [
+        "没事",
+        "会好的",
+        "放心",
+        "还行",
+        "alright"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "marcus_drive_through_penalty",
+      "file": "marcus_drive_through_penalty.mp3",
+      "duration_s": 5.22,
+      "text_en": "So we've got to drive through a penalty, but we'll delay it as long as we can.",
+      "zh_summary": "罚时处理：要通过维修区执行，但会尽量延后到有利时机",
+      "tags": [
+        "penalty"
+      ],
+      "keywords": [
+        "罚时",
+        "处罚",
+        "penalty",
+        "穿过维修区",
+        "延迟"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "marcus_get_in_there",
+      "file": "marcus_get_in_there.mp3",
+      "duration_s": 8.04,
+      "text_en": "Get in there, yes, well done, mate, three wheels on my wagon, P2, brilliant driving, brilliant job.",
+      "zh_summary": "赛后狂喜：Get in there! P2，brave drive，真棒",
+      "tags": [
+        "triumph",
+        "p2"
+      ],
+      "keywords": [
+        "P2",
+        "领奖台",
+        "拼回来",
+        "Get in there",
+        "赢下"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "marcus_heart_rate_down",
+      "file": "marcus_heart_rate_down.mp3",
+      "duration_s": 1.64,
+      "text_en": "We've got my heart rate going down.",
+      "zh_summary": "轻松自嘲：我的心率总算降下来了",
+      "tags": [
+        "humour"
+      ],
+      "keywords": [
+        "心率",
+        "紧张",
+        "搞笑",
+        "喘口气",
+        "heart rate"
+      ],
+      "scenes": [
+        "race"
+      ]
+    }
+  ]
+}

@@ -63,12 +63,19 @@ VOICE_PROFILES: dict[str, dict[str, Any]] = {
         "zh_pitch": 0.0, "en_pitch": 0.0, "en_fallback_pitch": 0.0, "rate_mult": 1.0,
     },
     # Generic Piper male voices tuned from measured speaking pitch/rate; never voice clones.
-    "bono_warm": {
-        "label": "Bono 风温厚男声（通用男中音调音）",
+    "marcus_warm": {
+        "label": "Marcus 风温厚男声（通用男中音调音）",
         "zh_model": ZH_MALE_MODEL,
         "en_model": EN_MALE_MODEL,
-        # Measured Bono F0 median ~129 Hz, brisk median ~3.32 words/s.
+        # Measured Marcus F0 median ~129 Hz, brisk median ~3.32 words/s.
         "zh_pitch": -2.8, "en_pitch": 0.0, "en_fallback_pitch": -2.5, "rate_mult": 1.04,
+    },
+    "bono_warm": {
+        "label": "Bono 风暖心男声（通用男声调音）",
+        "zh_model": ZH_MALE_MODEL,
+        "en_model": EN_MALE_MODEL,
+        # Measured Bono 2025 F0 median ~132 Hz, median ~2.96 words/s, fast short replies.
+        "zh_pitch": -2.8, "en_pitch": 0.0, "en_fallback_pitch": -2.5, "rate_mult": 0.99,
     },
     "adami_steady": {
         "label": "Adami 风低沉稳速男声（通用男中音调音）",

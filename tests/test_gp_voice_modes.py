@@ -53,7 +53,7 @@ def test_english_sentence_splitting_keeps_decimals_intact() -> None:
 
 def test_voice_pack_files_and_wav_assembly() -> None:
     pack = gp_voice.load_pack()
-    assert pack["total_count"] >= 25
+    assert pack["total_count"] == 21
     total_mp3_bytes = sum(p.stat().st_size for p in gp_voice.VOICE_DIR.glob("*.mp3"))
     assert total_mp3_bytes < 5 * 1024 * 1024  # bundle stays lightweight
 
@@ -165,7 +165,8 @@ def test_gp_voice_http_and_cross_site_guard(tmp_path: Path) -> None:
         srv.args = Namespace(host="127.0.0.1", port=0)
         srv.port = 0
         cfg = Config(tmp_path / "http.json")
-        cfg.update({"llm_api_key": "sk-should-not-leak-12345"})
+        placeholder = "unit-test-placeholder-not-a-real-credential"
+        cfg.update({"llm_api_key": placeholder})
         srv.config = cfg
         audio = FakeAudioEngine()
         srv.service = EngineerService(cfg, RaceState(), audio=audio, mock=True)
@@ -180,7 +181,7 @@ def test_gp_voice_http_and_cross_site_guard(tmp_path: Path) -> None:
                 async with s.get(f"{origin}/api/gp-voice") as r:
                     assert r.status == 200
                     d = await r.json()
-                    assert d["count"] >= 25 and "sk-should-not-leak" not in json.dumps(d)
+                    assert d["count"] == 21 and placeholder not in json.dumps(d)
                     first_id = d["clips"][0]["id"]
 
                 async with s.get(f"{origin}/api/gp-voice/audio/{first_id}") as r:

@@ -16,7 +16,7 @@ from pitwall.telemetry.state import RaceState
 def test_real_http_styles_lists_and_persists_all_new_engineers(tmp_path: Path) -> None:
     import asyncio
 
-    new_ids = ("bono_mercedes", "adami_ferrari", "bozzi_ferrari")
+    new_ids = ("marcus_mercedes", "bono_mercedes", "adami_ferrari", "bozzi_ferrari")
     for sid in new_ids:
         assert sid in STYLE_REGISTRY
 
@@ -45,6 +45,8 @@ def test_real_http_styles_lists_and_persists_all_new_engineers(tmp_path: Path) -
                     data = json.loads(raw)
                 public = {x["id"]: x for x in data["styles"]}
                 assert all(sid in public for sid in new_ids)
+                assert public["marcus_mercedes"]["short_label"] == "Marcus 风格"
+                assert "Dudley" in public["marcus_mercedes"]["name"] or "马库斯" in public["marcus_mercedes"]["name"]
                 assert public["bono_mercedes"]["short_label"] == "Bono 风格"
                 assert public["adami_ferrari"]["short_label"] == "Adami 风格 🤡"
                 assert public["bozzi_ferrari"]["short_label"] == "Bozzi 风格 🤡"
@@ -52,7 +54,26 @@ def test_real_http_styles_lists_and_persists_all_new_engineers(tmp_path: Path) -
                 assert "马戏团表演" in public["bozzi_ferrari"]["circus_notice"]
                 assert public["bono_mercedes"]["circus_notice"] == ""
                 assert public["gp_lambiase"]["circus_notice"] == ""
-                assert all(public[sid]["exemplar_count"] >= 28 for sid in new_ids)
+                assert all(public[sid]["exemplar_count"] >= 28 for sid in ("marcus_mercedes", "bono_mercedes", "adami_ferrari", "bozzi_ferrari"))
+                # Original-voice catalogues and clips are isolated per style_id query.
+                for replay_sid, count, label in (
+                    ("marcus_audio_replay", 18, "Marcus"),
+                    ("bono_audio_replay", 16, "Bono"),
+                    ("adami_audio_replay", 11, "Adami"),
+                    ("bozzi_audio_replay", 12, "Bozzi"),
+                ):
+                    assert public[replay_sid]["kind"] == "gp_audio_replay" and public[replay_sid]["voice_pack_id"] == label.lower()
+                    async with session.get(f"{origin}/api/gp-voice", params={"style_id": replay_sid}) as r:
+                        assert r.status == 200
+                        catalogue = await r.json()
+                    assert catalogue["ok"] and catalogue["count"] == count and catalogue["engineer_label"] == label
+                    assert catalogue["style_id"] == replay_sid
+                    first_id = catalogue["clips"][0]["id"]
+                    async with session.get(f"{origin}/api/gp-voice/audio/{first_id}", params={"style_id": replay_sid}) as r:
+                        assert r.status == 200 and r.content_type == "audio/mpeg" and len(await r.read()) > 3000
+                    # Cross-pack clip ID does not resolve in another style's pack.
+                    async with session.get(f"{origin}/api/gp-voice/audio/{first_id}", params={"style_id": "gp_audio_replay"}) as r:
+                        assert r.status == 404
 
                 for sid in new_ids:
                     async with session.post(f"{origin}/api/styles/select", data=json.dumps({"style_id": sid}), headers=headers) as r:

@@ -1,0 +1,255 @@
+{
+  "pack_id": "bozzi",
+  "engineer_label": "Bozzi",
+  "name": "GRIDMIND Bozzi Fixed Voice Pack (2025 Ferrari #16 public team radio excerpts)",
+  "description": "Short original English team-radio excerpts for non-official fan-research role-play. Audio copyrights belong to original rights holders (FOM). Clips with original or rival driver names are excluded.",
+  "clip_count": 12,
+  "total_bytes": 213473,
+  "clips": [
+    {
+      "id": "bozzi_swap_please",
+      "file": "bozzi_swap_please.mp3",
+      "duration_s": 2.15,
+      "text_en": "And can we swap the cars, please?",
+      "zh_summary": "礼貌车队请求：可以交换赛车吗，please",
+      "tags": [
+        "team_order"
+      ],
+      "keywords": [
+        "交换位置",
+        "让车",
+        "车队指令",
+        "swap",
+        "请"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "bozzi_yes_please",
+      "file": "bozzi_yes_please.mp3",
+      "duration_s": 0.94,
+      "text_en": "Yes, please.",
+      "zh_summary": "礼貌简短回应：Yes, please",
+      "tags": [
+        "ack"
+      ],
+      "keywords": [
+        "好的",
+        "当然了",
+        "请",
+        "yes please"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "bozzi_full_push_please",
+      "file": "bozzi_full_push_please.mp3",
+      "duration_s": 1.99,
+      "text_en": "And full push, full push, please.",
+      "zh_summary": "关键口令重复：full push, full push, please",
+      "tags": [
+        "push"
+      ],
+      "keywords": [
+        "全推",
+        "全力推",
+        "full push",
+        "push",
+        "冲刺"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "bozzi_nice_clean",
+      "file": "bozzi_nice_clean.mp3",
+      "duration_s": 2.06,
+      "text_en": "This is good, nice and clean.",
+      "zh_summary": "技术流夸赞：This is good, nice and clean",
+      "tags": [
+        "praise"
+      ],
+      "keywords": [
+        "干净",
+        "很好",
+        "漂亮",
+        "好圈",
+        "nice and clean"
+      ],
+      "scenes": [
+        "qualifying",
+        "race"
+      ]
+    },
+    {
+      "id": "bozzi_plan_b",
+      "file": "bozzi_plan_b.mp3",
+      "duration_s": 4.1,
+      "text_en": "So it would be too much traffic, so we stick to plan B, plan B.",
+      "zh_summary": "短口令确认：Plan B, Plan B",
+      "tags": [
+        "strategy"
+      ],
+      "keywords": [
+        "plan B",
+        "备选方案",
+        "执行计划",
+        "坚持"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "bozzi_discuss_later",
+      "file": "bozzi_discuss_later.mp3",
+      "duration_s": 1.63,
+      "text_en": "We can discuss it later.",
+      "zh_summary": "先把争议放一边：We can discuss it later",
+      "tags": [
+        "calm"
+      ],
+      "keywords": [
+        "之后再说",
+        "争议",
+        "争论",
+        "冷静",
+        "discuss later"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "bozzi_wait_for_rain",
+      "file": "bozzi_wait_for_rain.mp3",
+      "duration_s": 3.72,
+      "text_en": "Yes, this is what we see for the radar, but we'll have to wait for it.",
+      "zh_summary": "看雷达也等实况：雷达看到了，但还得等它真的到",
+      "tags": [
+        "weather"
+      ],
+      "keywords": [
+        "雨",
+        "雷达",
+        "等一下",
+        "天气",
+        "rain",
+        "radar"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "bozzi_keep_pushing",
+      "file": "bozzi_keep_pushing.mp3",
+      "duration_s": 1.64,
+      "text_en": "That's it, we keep pushing.",
+      "zh_summary": "持续激励：That's it, we keep pushing",
+      "tags": [
+        "push"
+      ],
+      "keywords": [
+        "继续推",
+        "保持",
+        "keep pushing",
+        "别停"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "bozzi_these_laps_good",
+      "file": "bozzi_these_laps_good.mp3",
+      "duration_s": 1.16,
+      "text_en": "These laps are good.",
+      "zh_summary": "克制肯定：These laps are good",
+      "tags": [
+        "praise"
+      ],
+      "keywords": [
+        "这些圈",
+        "圈速不错",
+        "很好",
+        "保持",
+        "these laps"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "bozzi_try_again",
+      "file": "bozzi_try_again.mp3",
+      "duration_s": 1.48,
+      "text_en": "We'll try again next lap.",
+      "zh_summary": "向前看：We'll try again next lap",
+      "tags": [
+        "encourage"
+      ],
+      "keywords": [
+        "重新来",
+        "下一圈",
+        "再试一次",
+        "没关系",
+        "try again"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "bozzi_sorry_keep_pushing",
+      "file": "bozzi_sorry_keep_pushing.mp3",
+      "duration_s": 2.76,
+      "text_en": "Well done, I'm sorry about that, keep pushing.",
+      "zh_summary": "承担责任：干得好，刚才抱歉，继续推",
+      "tags": [
+        "responsibility",
+        "encourage"
+      ],
+      "keywords": [
+        "抱歉",
+        "我们的问题",
+        "失误",
+        "继续推",
+        "keep pushing"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "bozzi_too_many_laps_medium",
+      "file": "bozzi_too_many_laps_medium.mp3",
+      "duration_s": 2.22,
+      "text_en": "We don't want to do too many laps on the medium.",
+      "zh_summary": "保胎管理：不想在 medium 上跑太多圈",
+      "tags": [
+        "tyre"
+      ],
+      "keywords": [
+        "medium",
+        "保胎",
+        "圈数",
+        "轮胎",
+        "胎"
+      ],
+      "scenes": [
+        "race"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,238 @@
+{
+  "pack_id": "adami",
+  "engineer_label": "Adami",
+  "name": "GRIDMIND Adami Fixed Voice Pack (2025 Ferrari #44 public team radio excerpts)",
+  "description": "Short original English team-radio excerpts for non-official fan-research role-play. Audio copyrights belong to original rights holders (FOM). Clips with original or rival driver names are excluded.",
+  "clip_count": 11,
+  "total_bytes": 189605,
+  "clips": [
+    {
+      "id": "adami_masterclass_tyres",
+      "file": "adami_masterclass_tyres.mp3",
+      "duration_s": 2.82,
+      "text_en": "It was master class for tires management.",
+      "zh_summary": "具体赞美：轮胎管理堪称大师级",
+      "tags": [
+        "praise",
+        "tyre"
+      ],
+      "keywords": [
+        "保胎",
+        "轮胎管理",
+        "轮胎",
+        "漂亮",
+        "大师级",
+        "master class"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "adami_taking_a_look",
+      "file": "adami_taking_a_look.mp3",
+      "duration_s": 1.35,
+      "text_en": "Understood, taking a look.",
+      "zh_summary": "稳声确认：明白，正在看",
+      "tags": [
+        "ack",
+        "investigate"
+      ],
+      "keywords": [
+        "收到",
+        "看一下",
+        "在查",
+        "明白",
+        "understood"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "adami_no_gap_plan_c",
+      "file": "adami_no_gap_plan_c.mp3",
+      "duration_s": 3.53,
+      "text_en": "There is no gap right now and we are not ruling out plan C.",
+      "zh_summary": "坦诚策略：现在没有 gap，但也没排除 plan C",
+      "tags": [
+        "strategy"
+      ],
+      "keywords": [
+        "窗口",
+        "没有差距",
+        "plan C",
+        "备选",
+        "策略"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "adami_push_now_our_race",
+      "file": "adami_push_now_our_race.mp3",
+      "duration_s": 1.83,
+      "text_en": "And push now, this is our race.",
+      "zh_summary": "沉稳鼓劲：现在推，这是我们的比赛",
+      "tags": [
+        "push"
+      ],
+      "keywords": [
+        "推进",
+        "push",
+        "拼搏",
+        "进攻",
+        "全力"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "adami_focus_our_race",
+      "file": "adami_focus_our_race.mp3",
+      "duration_s": 2.63,
+      "text_en": "Nothing yet, let's focus on our race.",
+      "zh_summary": "不被干扰：还没消息，专注我们的比赛",
+      "tags": [
+        "focus"
+      ],
+      "keywords": [
+        "专注",
+        "自己的比赛",
+        "别人",
+        "分心",
+        "focus"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "adami_protect_undercut",
+      "file": "adami_protect_undercut.mp3",
+      "duration_s": 2.38,
+      "text_en": "We are protecting for the possible undercut from behind.",
+      "zh_summary": "策略解释：提防身后的 undercut，先保护位置",
+      "tags": [
+        "strategy"
+      ],
+      "keywords": [
+        "undercut",
+        "保护位置",
+        "后车",
+        "防守",
+        "进站窗口"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "adami_copy_that",
+      "file": "adami_copy_that.mp3",
+      "duration_s": 0.78,
+      "text_en": "Copy that.",
+      "zh_summary": "短确认：Copy that",
+      "tags": [
+        "ack"
+      ],
+      "keywords": [
+        "收到",
+        "明白",
+        "确认",
+        "知道了",
+        "copy"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "adami_are_you_okay",
+      "file": "adami_are_you_okay.mp3",
+      "duration_s": 0.71,
+      "text_en": "Are you okay?",
+      "zh_summary": "先关心人：Are you okay?",
+      "tags": [
+        "care"
+      ],
+      "keywords": [
+        "还好吗",
+        "有没有事",
+        "撞车",
+        "安全",
+        "are you okay"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "adami_awesome_pretty_good",
+      "file": "adami_awesome_pretty_good.mp3",
+      "duration_s": 1.48,
+      "text_en": "Yeah, that was awesome, pretty good.",
+      "zh_summary": "朴实肯定：that was awesome, pretty good",
+      "tags": [
+        "praise"
+      ],
+      "keywords": [
+        "很棒",
+        "漂亮",
+        "不错",
+        "太棒了",
+        "awesome"
+      ],
+      "scenes": [
+        "race",
+        "qualifying"
+      ]
+    },
+    {
+      "id": "adami_swap_now",
+      "file": "adami_swap_now.mp3",
+      "duration_s": 3.05,
+      "text_en": "Here we want to swap this now, this lap to swap now.",
+      "zh_summary": "车队指令：现在这一圈交换位置",
+      "tags": [
+        "team_order"
+      ],
+      "keywords": [
+        "交换位置",
+        "让车",
+        "车队指令",
+        "swap",
+        "换位置"
+      ],
+      "scenes": [
+        "race"
+      ]
+    },
+    {
+      "id": "adami_keep_monitoring",
+      "file": "adami_keep_monitoring.mp3",
+      "duration_s": 2.38,
+      "text_en": "And the rest seems good, keep monitoring.",
+      "zh_summary": "平稳反馈：其余看起来不错，继续监测",
+      "tags": [
+        "technical",
+        "praise"
+      ],
+      "keywords": [
+        "其余不错",
+        "继续保持",
+        "监控",
+        "反馈",
+        "monitor"
+      ],
+      "scenes": [
+        "race"
+      ]
+    }
+  ]
+}
