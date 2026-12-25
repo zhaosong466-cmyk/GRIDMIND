@@ -35,7 +35,7 @@ from .ferrari_circus import (
     is_ferrari_circus_style,
     obeys_wrong_pit_cue,
 )
-from .styles import build_style_block, get_style, mock_style_reply, normalize_style_id
+from .styles import build_style_block, get_style, mock_style_reply, normalize_style_id, style_output_language
 from .telemetry.state import PRIORITY_WEIGHT, RaceState, _fmt_lap
 
 Notify = Callable[[], None]
@@ -205,6 +205,26 @@ class EngineerService:
             self._last_notify = now
             self.request_broadcast()
 
+    def _localized_trigger(self, trigger: dict[str, Any], *, language: str | None = None) -> dict[str, Any]:
+        """Pick the engineer-facing label/detail in the selected style's language.
+
+        Telemetry triggers keep both variants; the original Chinese fields stay
+        untouched for Chinese styles and logs. English styles use ``*_en`` when
+        the trigger is a deterministic local announcement.
+        """
+        lang = style_output_language(self.config.get("dialogue_style")) if language is None else language
+        if lang != "en":
+            return trigger
+        label_en, detail_en = trigger.get("label_en"), trigger.get("detail_en")
+        if not label_en and not detail_en:
+            return trigger
+        localized = dict(trigger)
+        if label_en:
+            localized["label"] = label_en
+        if detail_en:
+            localized["detail"] = detail_en
+        return localized
+
     def update_udp_info(self, info: dict[str, Any]) -> None:
         self._udp_info.update(info)
 
@@ -315,9 +335,10 @@ class EngineerService:
             self._trigger_ids_seen.add(tid)
             if len(self._trigger_ids_seen) > 600:
                 self._trigger_ids_seen = set(list(self._trigger_ids_seen)[-300:])
+            display = self._localized_trigger(trigger)
             self.events.append({
                 "id": tid, "t": trigger.get("t", time.time()), "code": trigger.get("code", "RACE"),
-                "label": trigger.get("label", "赛况更新"), "tone": trigger.get("tone", "info"),
+                "label": display.get("label", "赛况更新"), "tone": trigger.get("tone", "info"),
             })
             if self.on_trigger_event is not None:
                 try:
@@ -393,7 +414,9 @@ class EngineerService:
         audio_status = self._audio_status()
         if audio_status.get("speaking") or audio_status.get("listening"):
             return
-        candidate = self._direct_pending.popleft()
+        # Localize at delivery time so switching to an English style also applies
+        # to a timing callout that was already queued a moment earlier.
+        candidate = self._localized_trigger(self._direct_pending.popleft())
         text = " ".join(str(candidate.get("detail") or "").split())
         if not text:
             return
@@ -690,6 +713,7 @@ class EngineerService:
         circus_plan = TurnPlan()
         try:
             active_style = get_style(self.config.get("dialogue_style"))
+            output_language = style_output_language(active_style.id)
             if active_style.kind == "gp_audio_replay" and direct_text is None:
                 await self._run_gp_clip_generation(
                     generation=generation, msg_id=msg_id, kind=kind,
@@ -774,7 +798,7 @@ class EngineerService:
                 # an illegal sentence is replaced before it can be shown or spoken.
                 safe_pieces: list[str] = []
                 for piece in pieces:
-                    safe_piece, issues = sanitize_response(piece)
+                    safe_piece, issues = sanitize_response(piece, language=output_language)
                     for issue in issues:
                         if issue not in rule_issues:
                             rule_issues.append(issue)
@@ -799,7 +823,7 @@ class EngineerService:
             pieces, speak_buffer = _pop_speakable(speak_buffer, flush=True)
             safe_pieces = []
             for piece in pieces:
-                safe_piece, issues = sanitize_response(piece)
+                safe_piece, issues = sanitize_response(piece, language=output_language)
                 for issue in issues:
                     if issue not in rule_issues:
                         rule_issues.append(issue)
@@ -821,7 +845,7 @@ class EngineerService:
                 # Only a confident pit demand may reach the player. If the model
                 # answered normally or refused the cue, use the in-style line.
                 chosen = full if full and obeys_wrong_pit_cue(full) else PIT_TRAP_FALLBACKS.get(active_style.id, "")
-                safe_chosen, issues = sanitize_response(chosen)
+                safe_chosen, issues = sanitize_response(chosen, language=output_language)
                 for issue in issues:
                     if issue not in rule_issues:
                         rule_issues.append(issue)
@@ -1315,8 +1339,9 @@ class EngineerService:
             return {"ok": False, "message": f"试跑失败：{type(exc).__name__}: {exc}"}
         safe_parts: list[str] = []
         issues: list[str] = []
+        trial_language = style_output_language(st.id)
         for piece in _pop_speakable(raw, flush=True)[0]:
-            safe_piece, found = sanitize_response(piece)
+            safe_piece, found = sanitize_response(piece, language=trial_language)
             issues.extend(i for i in found if i not in issues)
             if safe_piece:
                 safe_parts.append(redact_original_driver_names(safe_piece, st.id))

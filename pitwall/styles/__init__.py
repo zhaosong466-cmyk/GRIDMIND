@@ -74,6 +74,24 @@ def get_style(style_id: Any) -> DialogueStyle:
     return STYLE_REGISTRY[normalize_style_id(style_id)]
 
 
+def style_output_language(style_id: Any) -> str:
+    """Language of everything the selected engineer says: ``"en"`` or ``"zh"``.
+
+    Every native-English TTS style (``kind="english_original"`` / ``*_en``) and
+    every original-voice replay pack (``kind="gp_audio_replay"``) is English.
+    Chinese-voice styles keep Chinese. Local rule announcements and rule-guard
+    fallbacks must follow this same answer so one radio turn never mixes languages.
+    """
+    st = get_style(style_id)
+    if st.kind in {"english_original", "gp_audio_replay"} or st.id.endswith("_en"):
+        return "en"
+    return "zh"
+
+
+def is_english_style(style_id: Any) -> bool:
+    return style_output_language(style_id) == "en"
+
+
 def list_styles_public() -> list[dict[str, Any]]:
     return [s.to_public_dict() for s in STYLE_REGISTRY.values()]
 

@@ -1,4 +1,9 @@
-"""Optional XInput gamepad PTT binding, polled in the background."""
+"""Optional gamepad / UDP-action PTT bindings.
+
+``GAMEPAD_BUTTONS`` keeps the legacy XInput poll masks. The live application reads
+the F1 25 UDP ``BUTN`` event instead, whose button flags use a completely different
+bit layout (``TELEMETRY_BUTTON_BITS`` below), plus the twelve in-game UDP Actions.
+"""
 from __future__ import annotations
 
 import ctypes
@@ -17,14 +22,21 @@ GAMEPAD_BUTTONS: dict[str, tuple[int, str]] = {
     "DPadLeft": (0x0004, "方向键左"), "DPadRight": (0x0008, "方向键右"),
 }
 
-# F1 25 UDP Event "BUTN" m_eventDetails.buttonStatus bit flags. The game itself
-# reports the controller buttons here, so no OS/XInput/Steam Input hook is
-# needed for PTT (DualSense works through the game's own native input mapping).
+# F1 25 UDP Event "BUTN" m_eventDetails.buttonStatus bit flags, from the official
+# "Data Output from F1 25" specification (Appendices → Button flags).
+# NOTE: these are NOT XInput wButtons masks. Face buttons occupy bits 0-3 and
+# D-pad bits 4-7; e.g. Square/X is 0x8 and D-pad Down is 0x80.
 TELEMETRY_BUTTON_BITS: dict[str, int] = {
-    "DPadLeft": 0x00000001, "DPadRight": 0x00000002, "DPadUp": 0x00000004, "DPadDown": 0x00000008,
-    "Y": 0x00000010, "B": 0x00000020, "A": 0x00000040, "X": 0x00000080,
-    "LB": 0x00000100, "RB": 0x00000200, "LT": 0x00000400, "RT": 0x00000800,
-    "LS": 0x00001000, "RS": 0x00002000, "Start": 0x00004000, "Back": 0x00008000,
+    "A": 0x00000001, "Y": 0x00000002, "B": 0x00000004, "X": 0x00000008,
+    "DPadLeft": 0x00000010, "DPadRight": 0x00000020, "DPadUp": 0x00000040, "DPadDown": 0x00000080,
+    "Start": 0x00000100, "LB": 0x00000200, "RB": 0x00000400, "LT": 0x00000800, "RT": 0x00001000,
+    "LS": 0x00002000, "RS": 0x00004000,
+}
+# In-game Controls → UDP Action 1-12. These bits are set only when the game
+# action itself is bound and pressed, so they are the safe choice for controller
+# PTT: unrelated physical presses (menus, radio, camera...) do not raise them.
+UDP_ACTION_BUTTONS: dict[str, tuple[int, str]] = {
+    f"UDP{n}": (1 << (19 + n), f"UDP Action {n}（游戏内 UDP 按键）") for n in range(1, 13)
 }
 _ALIASES = {
     "": "", "none": "", "off": "", "无": "", "不绑定": "",
@@ -40,6 +52,10 @@ _ALIASES = {
 }
 for _name in GAMEPAD_BUTTONS:
     _ALIASES[_name.lower()] = _name
+for _name in UDP_ACTION_BUTTONS:
+    _num = _name[3:]
+    for _alias in (_name.lower(), f"udp{_num}", f"udp_action_{_num}", f"udp_action{_num}", f"udpaction{_num}", f"udp-{_num}", f"udp按键{_num}", f"udp 按键 {_num}", f"udp 动作 {_num}"):
+        _ALIASES[_alias] = _name
 
 TRIGGER_THRESHOLD = 80
 
@@ -56,7 +72,11 @@ def normalize_gamepad_button(raw: Any) -> str:
 
 def gamepad_button_label(name: Any) -> str:
     canon = normalize_gamepad_button(name)
-    return GAMEPAD_BUTTONS[canon][1] if canon else "未绑定"
+    if not canon:
+        return "未绑定"
+    if canon in UDP_ACTION_BUTTONS:
+        return UDP_ACTION_BUTTONS[canon][1]
+    return GAMEPAD_BUTTONS[canon][1]
 
 
 def is_gamepad_button_pressed(button: Any, wbuttons: int, left_trigger: int = 0, right_trigger: int = 0) -> bool:
@@ -72,9 +92,11 @@ def is_gamepad_button_pressed(button: Any, wbuttons: int, left_trigger: int = 0,
 
 
 def telemetry_button_pressed(button: Any, mask: int) -> bool:
-    """Whether the configured button is set in F1 25 UDP BUTN buttonStatus."""
+    """Whether the configured physical button / UDP Action is set in BUTN buttonStatus."""
     canon = normalize_gamepad_button(button)
     bit = TELEMETRY_BUTTON_BITS.get(canon)
+    if bit is None and canon in UDP_ACTION_BUTTONS:
+        bit = UDP_ACTION_BUTTONS[canon][0]
     return bool(bit and (int(mask or 0) & bit))
 
 

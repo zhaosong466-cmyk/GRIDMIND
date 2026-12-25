@@ -281,11 +281,13 @@ class AudioEngine:
         try:
             from .asr import LocalASR
             lang = str(self.config.get("asr_language") or "zh")
+            # 不传 initial_prompt：Whisper 在按键误触/静音/低噪声短音频上会把提示词
+            # 原样复述成转写（如“车手用简体中文提问”），随后被当作玩家提问发给 AI。
+            # 领域缩写由模型本身识别；宁可不做提示词偏置，也不让提示词污染对话。
             self._asr = LocalASR(
                 model_dir=str(self.config.get("asr_model") or ""),
                 compute_type=str(self.config.get("asr_compute_type") or "int8"),
                 language=lang, device="cpu", beam_size=1, cpu_threads=min(8, os.cpu_count() or 4),
-                initial_prompt="以下是F1赛车队内无线电，车手用简体中文提问，可能夹带 DRS、ERS、VSC、undercut、overcut 等赛车术语。",
             )
             ok, info = self._asr.available()
             self._asr_available = bool(ok)

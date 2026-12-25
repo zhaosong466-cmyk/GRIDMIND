@@ -569,12 +569,14 @@ class RaceState:
                 return f"{name}（#{idx}）"
         return f"车辆 #{idx}"
 
-    def _driver_display_name(self, idx: int) -> str:
+    def _driver_display_name(self, idx: int, *, language: str = "zh") -> str:
         parts = _l(self._packet_data(4).get("participants"))
         if 0 <= idx < len(parts):
             name = _sanitize_name(_d(parts[idx]).get("m_name"))
             if name and name != "未知车手":
                 return name
+        if language == "en":
+            return f"Car {idx + 1}"
         return f"车辆 {idx + 1}"
 
     def _is_q3(self) -> bool:
@@ -588,7 +590,17 @@ class RaceState:
         return max(0, minutes) * 60000 + max(0, ms)
 
     @staticmethod
-    def _sector_compare_text(sec: int, sector_s: float, previous_best: float | None) -> str:
+    def _sector_compare_text(sec: int, sector_s: float, previous_best: float | None, *, language: str = "zh") -> str:
+        if language == "en":
+            base = f"Sector {sec}: {sector_s:.3f} seconds."
+            if previous_best is None:
+                return f"{base} That's the fastest sector so far."
+            delta = float(previous_best) - float(sector_s)
+            if delta > 0.0005:
+                return f"{base} That's {delta:.3f} faster than the current fastest."
+            if delta < -0.0005:
+                return f"{base} That's {abs(delta):.3f} slower than the current fastest."
+            return f"{base} Matches the current fastest."
         ordinal = {1: "第一段", 2: "第二段", 3: "第三段"}.get(sec, f"第 {sec} 段")
         if previous_best is None:
             return f"{ordinal} {sector_s:.3f} 秒，暂时是当前最快。"
@@ -635,10 +647,12 @@ class RaceState:
             self._q_lap_s[sec] = sec_s
             best = self._q_sector_best.get(sec)
             phrase = self._sector_compare_text(sec, sec_s, best)
+            phrase_en = self._sector_compare_text(sec, sec_s, best, language="en")
             ordinal = "第一段" if sec == 1 else "第二段"
             tid = _i(self._packet_data(1).get("m_sessionType"), -1)
             self._emit_trigger(
                 f"q_sector{sec}_{tid}_{lap_no}_{raw}", "high", f"{ordinal} · 与当前最快对比", phrase,
+                label_en=f"Sector {sec} - vs current fastest", detail_en=phrase_en,
                 code="SECTOR", tone="good" if best is None or sec_s <= best else "info", now=now,
                 data={"sector": sec, "sector_time_s": sec_s, "previous_best_s": best, "lap": lap_no},
                 dedupe_s=2.0, direct=True,
@@ -672,8 +686,10 @@ class RaceState:
             if 0.5 < s3 < 300:
                 best = self._q_sector_best.get(3)
                 phrase = self._sector_compare_text(3, s3, best)
+                phrase_en = self._sector_compare_text(3, s3, best, language="en")
                 self._emit_trigger(
                     f"q_sector3_{tid}_{lap_no}_{last_ms}", "high", "第三段 · 与当前最快对比", phrase,
+                    label_en="Sector 3 - vs current fastest", detail_en=phrase_en,
                     code="SECTOR", tone="good" if best is None or s3 <= best else "info", now=now,
                     data={"sector": 3, "sector_time_s": s3, "previous_best_s": best, "lap": lap_no},
                     dedupe_s=2.0, direct=True,
@@ -683,19 +699,26 @@ class RaceState:
         if mode == "qualifying" and self._is_q3():
             lap_rows = _l(self._packet_data(2).get("lap_data"))
             ranked: list[tuple[int, str]] = []
+            ranked_en: list[tuple[int, str]] = []
             for i, raw_row in enumerate(lap_rows[:CAR_COUNT]):
                 rr = _d(raw_row)
                 pos = _i(rr.get("m_carPosition"), 0)
                 if pos > 0:
                     name = self._driver_display_name(i)
+                    name_en = self._driver_display_name(i, language="en")
                     if i == self.player_index:
                         name += "（你）"
+                        name_en += " (you)"
                     ranked.append((pos, name))
+                    ranked_en.append((pos, name_en))
             if ranked:
                 ranked.sort(key=lambda x: x[0])
+                ranked_en.sort(key=lambda x: x[0])
                 line = "Q3 当前排名：" + "，".join(f"P{p} {name}" for p, name in ranked) + "。"
+                line_en = "Q3 current order: " + ", ".join(f"P{p} {name}" for p, name in ranked_en) + "."
                 self._emit_trigger(
                     f"q3_rank{tid}_{lap_no}_{last_ms}", "high", "Q3 全员当前排名", line,
+                    label_en="Q3 current order", detail_en=line_en,
                     code="Q3RANK", tone="info", now=now, dedupe_s=2.0, direct=True,
                 )
 
@@ -717,24 +740,33 @@ class RaceState:
         pidx = self.player_index
         old_p, new_p = old.get(pidx), cur.get(pidx)
         if old_p and new_p and new_p > old_p:
-            climbers: list[tuple[int, str]] = []
+            climbers: list[tuple[int, int]] = []
             for i, new_pos in cur.items():
                 if i == pidx:
                     continue
                 old_pos = old.get(i)
                 if old_pos and new_pos < old_pos and new_pos < new_p and old_pos >= old_p:
-                    climbers.append((new_pos, self._driver_display_name(i)))
+                    climbers.append((new_pos, i))
             climbers.sort(key=lambda x: x[0])
-            names = [name for _, name in climbers]
+            names = [self._driver_display_name(i) for _, i in climbers]
+            names_en = [self._driver_display_name(i, language="en") for _, i in climbers]
             if len(names) == 1:
                 text = f"{names[0]} 提升了成绩，把你挤到了 P{new_p}。"
+                text_en = f"{names_en[0]} has improved and dropped you to P{new_p}."
             elif names:
                 text = f"{'、'.join(names)} 提升了成绩，把你挤到了 P{new_p}。"
+                joined = names_en[0] if len(names_en) == 1 else (
+                    f"{names_en[0]} and {names_en[1]}" if len(names_en) == 2
+                    else ", ".join(names_en[:-1]) + f" and {names_en[-1]}"
+                )
+                text_en = f"{joined} have improved and dropped you to P{new_p}."
             else:
                 text = f"你的排位名次下降到了 P{new_p}。"
+                text_en = f"You have dropped to P{new_p} in qualifying."
             tid = _i(self._packet_data(1).get("m_sessionType"), -1)
             self._emit_trigger(
                 f"q_posdrop{tid}_{int(now * 1000)}_{old_p}_{new_p}", "high", f"排位名次下降 · P{old_p}→P{new_p}", text,
+                label_en=f"Qualifying position drop - P{old_p} to P{new_p}", detail_en=text_en,
                 code="POSITION", tone="warn", now=now,
                 data={"from": old_p, "to": new_p, "climbers": names, "direct": True},
                 dedupe_s=1.0, direct=True,
@@ -758,6 +790,7 @@ class RaceState:
         self, key: str, priority: str, label: str, detail: str, *, code: str = "RACE",
         tone: str = "info", now: float | None = None, data: dict[str, Any] | None = None,
         dedupe_s: float = 2.0, from_event: bool = False, direct: bool = False,
+        label_en: str | None = None, detail_en: str | None = None,
     ) -> None:
         now = time.time() if now is None else now
         if not from_event and key in self._latched:
@@ -784,6 +817,10 @@ class RaceState:
             "data": data or {},
             "direct": bool(direct),
         }
+        if label_en is not None:
+            trigger["label_en"] = label_en
+        if detail_en is not None:
+            trigger["detail_en"] = detail_en
         self._triggers.append(trigger)
 
     def poll_triggers(self, now: float | None = None) -> list[dict[str, Any]]:

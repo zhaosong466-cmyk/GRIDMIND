@@ -85,6 +85,14 @@ CORRECTIONS: dict[str, str] = {
     "sprint_no_mandatory_stop": "冲刺赛按当前轮胎状态、车损和赛道位置决定是否进站，重点看实际需要。",
     "dry_race_two_compounds": "如果接下来还要进站，提前备好与已用配方不同的干胎；决定停站前先把配方安排算清楚。",
 }
+# English styles must stay English even when a generated sentence is replaced
+# locally. These are action-only fallbacks (same policy codes as CORRECTIONS).
+CORRECTIONS_EN: dict[str, str] = {
+    "refuel_forbidden": "If fuel is tight, save it with lift and coast, a leaner fuel mix and a managed pace, and adjust your finish target to match.",
+    "fastest_lap_point_removed": "Keep this lap focused on lap time and tyre management; don't let anything else distract you.",
+    "sprint_no_mandatory_stop": "In the Sprint, decide whether to pit on current tyre condition, damage and track position, and focus on what the car actually needs.",
+    "dry_race_two_compounds": "If you are stopping again, have a different dry compound ready; make sure the compound plan is clear before you commit to the stop.",
+}
 
 
 def _clauses(sentence: str) -> list[str]:
@@ -150,14 +158,19 @@ def neg_re_search(pattern: re.Pattern[str], clauses: list[str], index: int) -> b
     return _negated_in_clause(clauses, index, pattern)
 
 
-def sanitize_response(text: str) -> tuple[str, list[str]]:
+def sanitize_response(text: str, *, language: str = "zh") -> tuple[str, list[str]]:
     """Rewrite sentence-level violations; never allow unsafe text to TTS/UI.
 
     Returns (safe_text, issues). Sentence punctuation is retained. If no
     violation is found the original text is returned byte-for-byte unchanged.
+    ``language="en"`` selects the English fallback wording for English styles.
     """
     if not text:
         return text, []
+    english = str(language or "").strip().lower().startswith(("en", "english"))
+    corrections = CORRECTIONS_EN if english else CORRECTIONS
+    default_mark = "." if english else "。"
+    punctuation_map = str.maketrans({"。": ".", "！": "!", "？": "?", "；": ";"}) if english else None
     parts = re.findall(r"[^。！？!?；;\n]+[。！？!?；;\n]*|[。！？!?；;\n]+", text)
     issues: list[str] = []
     output: list[str] = []
@@ -169,8 +182,10 @@ def sanitize_response(text: str) -> tuple[str, list[str]]:
             ending = ending_match.group(0) if ending_match else ""
             prefix_match = re.match(r"^\s*(?:[-*•]|\d+[.)、])\s*", part)
             prefix = prefix_match.group(0) if prefix_match else ""
-            replacement = " ".join(CORRECTIONS[code].rstrip("。！？!?；;\n") for code in found)
-            final_mark = ending.strip() or "。"
+            replacement = " ".join(corrections[code].rstrip(".。！？!?；;\n") for code in found)
+            final_mark = ending.strip() or default_mark
+            if punctuation_map is not None:
+                final_mark = final_mark.translate(punctuation_map)
             output.append(prefix + replacement + final_mark)
         else:
             output.append(part)
@@ -178,6 +193,6 @@ def sanitize_response(text: str) -> tuple[str, list[str]]:
     return safe, issues
 
 
-def audit_response(text: str) -> dict[str, Any]:
-    safe, issues = sanitize_response(text)
+def audit_response(text: str, *, language: str = "zh") -> dict[str, Any]:
+    safe, issues = sanitize_response(text, language=language)
     return {"safe": not issues, "issues": issues, "text": safe}

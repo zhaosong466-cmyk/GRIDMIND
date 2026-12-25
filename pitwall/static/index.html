@@ -585,27 +585,42 @@
                 <span class="field-hint">点击上方按键帽再按下新键；按 <b>Esc</b> 取消捕获。避免使用单按 Ctrl / Alt / Shift，以免影响系统快捷键。</span>
               </div>
               <div class="field">
-                <label class="field-label" for="f_ptt_gamepad_button"><span>手柄 PTT 按键</span><small>可选 · 直接读取游戏内 UDP 按键遥测</small></label>
+                <label class="field-label" for="f_ptt_gamepad_button"><span>手柄 / UDP 按键 PTT</span><small>可选 · 推荐使用游戏内 UDP Action</small></label>
                 <select class="input select" id="f_ptt_gamepad_button" name="ptt_gamepad_button" data-field="ptt_gamepad_button">
-                  <option value="">不绑定手柄</option>
-                  <option value="A">✕ / Cross / A</option>
-                  <option value="B">○ / Circle / B</option>
-                  <option value="X">□ / Square / X</option>
-                  <option value="Y">△ / Triangle / Y</option>
-                  <option value="LB">L1 / LB 左肩键</option>
-                  <option value="RB">R1 / RB 右肩键</option>
-                  <option value="LT">L2 / LT 左扳机</option>
-                  <option value="RT">R2 / RT 右扳机</option>
-                  <option value="Back">Create / Share / Back</option>
-                  <option value="Start">Options / Start</option>
-                  <option value="LS">L3 / 左摇杆按下</option>
-                  <option value="RS">R3 / 右摇杆按下</option>
-                  <option value="DPadUp">方向键上</option>
-                  <option value="DPadDown">方向键下</option>
-                  <option value="DPadLeft">方向键左</option>
-                  <option value="DPadRight">方向键右</option>
+                  <option value="">关闭 · 不绑定手柄 / UDP 按键</option>
+                  <optgroup label="游戏内 UDP 按键（推荐，不响应其他手柄操作）">
+                    <option value="UDP1">UDP Action 1 · 游戏内 UDP 按键 1</option>
+                    <option value="UDP2">UDP Action 2 · 游戏内 UDP 按键 2</option>
+                    <option value="UDP3">UDP Action 3 · 游戏内 UDP 按键 3</option>
+                    <option value="UDP4">UDP Action 4 · 游戏内 UDP 按键 4</option>
+                    <option value="UDP5">UDP Action 5 · 游戏内 UDP 按键 5</option>
+                    <option value="UDP6">UDP Action 6 · 游戏内 UDP 按键 6</option>
+                    <option value="UDP7">UDP Action 7 · 游戏内 UDP 按键 7</option>
+                    <option value="UDP8">UDP Action 8 · 游戏内 UDP 按键 8</option>
+                    <option value="UDP9">UDP Action 9 · 游戏内 UDP 按键 9</option>
+                    <option value="UDP10">UDP Action 10 · 游戏内 UDP 按键 10</option>
+                    <option value="UDP11">UDP Action 11 · 游戏内 UDP 按键 11</option>
+                    <option value="UDP12">UDP Action 12 · 游戏内 UDP 按键 12</option>
+                  </optgroup>
+                  <optgroup label="手柄物理按键（直读原始按键状态，可能被菜单/驾驶操作触发）">
+                    <option value="A">✕ / Cross / A</option>
+                    <option value="B">○ / Circle / B</option>
+                    <option value="X">□ / Square / X</option>
+                    <option value="Y">△ / Triangle / Y</option>
+                    <option value="LB">L1 / LB 左肩键</option>
+                    <option value="RB">R1 / RB 右肩键</option>
+                    <option value="LT">L2 / LT 左扳机</option>
+                    <option value="RT">R2 / RT 右扳机</option>
+                    <option value="Start">Options / Start</option>
+                    <option value="LS">L3 / 左摇杆按下</option>
+                    <option value="RS">R3 / 右摇杆按下</option>
+                    <option value="DPadUp">方向键上</option>
+                    <option value="DPadDown">方向键下</option>
+                    <option value="DPadLeft">方向键左</option>
+                    <option value="DPadRight">方向键右</option>
+                  </optgroup>
                 </select>
-                <span class="field-hint">不再轮询 XInput，也不需要 Steam Input：应用只读取 F1 25 通过 UDP Event <code>BUTN</code> 上报的游戏内手柄按键位。选一个按键后，与键盘 PTT <b>任选其一按住说话</b>；DualSense 等手柄使用游戏自身原生识别即可（遥测开启 format 2025）。若 Xbox/Steam 布局不同，按游戏看到的符号选：✕ Cross=A、○ Circle=B、□ Square=X、△ Triangle=Y。</span>
+                <span class="field-hint"><b>推荐：</b>在 F1 25「设置 → 控制 → 手柄」中把想用的手柄键绑定到 <b>UDP Action 1–12</b>，再在这里选择同一个编号。应用按官方 format 2025 版 <code>BUTN.buttonStatus</code> 位读取，只响应真正被按下的那一个 UDP 按键，不会因为按其他手柄键、菜单键或游戏内 TR 键而触发。<br><b>关闭：</b>选「关闭 · 不绑定手柄 / UDP 按键」后，任何手柄 / UDP 原始掩码都不会启动收音或打断播报，键盘 PTT 与界面按钮仍可用。<br><b>物理按键：</b>列出的是游戏上报的原始手柄键，不跟随游戏内 TR 绑定；若选了它，在菜单或驾驶中按到该键也会触发。与键盘 PTT <b>任选其一按住说话</b>，所有已按住的绑定键松开后结束收音。</span>
               </div>
             </div>
 

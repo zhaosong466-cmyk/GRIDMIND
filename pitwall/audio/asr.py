@@ -27,7 +27,9 @@ faster-whisper / numpy，也不加载任何模型权重。模型缺失、目录�
       识别**；云端回退（如需要）由上层根据可用性状态自行实现。
     * ``beam_size``：默认 2（速度优先，可设 1 更快）。
     * ``cpu_threads``：0 表示交给 CTranslate2 自动选择。
-    * ``initial_prompt``：可选领域提示词（例如赛车术语），默认 None。
+    * ``initial_prompt``：可选领域提示词（例如赛车术语），默认 None。提示词只用于引导解码；
+      若模型在静音/噪声上把提示词复述成“识别结果”，会被 ``_is_prompt_echo`` 丢弃，
+      不会作为玩家语音文本返回。应用运行时（AudioEngine）不再传入初始提示词。
 
     ``available() -> tuple[bool, str]``
         不加载模型权重；检查本地依赖、定位模型目录并确认文件完整，返回状态与说明。
@@ -62,6 +64,7 @@ import re
 import threading
 import time
 import wave
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Final
 
@@ -174,6 +177,29 @@ def normalize_language(language: str | None) -> str | None:
         if len(head) in (2, 3) and head.isalpha():
             return head
     return value
+
+
+def _compact_for_echo(text: str) -> str:
+    """保留字母、数字与汉字并统一小写，忽略标点与空格，便于检测提示词回声。"""
+    return "".join(ch for ch in str(text or "").lower() if ch.isalnum())
+
+
+def _is_prompt_echo(text: str, prompt: str | None) -> bool:
+    """检测 Whisper 在静音/低噪声音频上把 initial_prompt 复述成转写的幻觉。
+
+    例如领域提示词含有“车手用简体中文提问”，静音 0.28 秒就可能被识别成这句话。
+    只有与提示词存在至少 9 个连续字符（忽略标点空格）的相同片段才算回声；
+    这样能识别整句复述及带少量噪声前缀的变体，又不会误伤只说了
+    “undercut 还是 overcut”“用简体中文提问可以吗”之类正常短句的车手。
+    """
+    if not prompt or not text:
+        return False
+    heard = _compact_for_echo(text)
+    source = _compact_for_echo(prompt)
+    if len(heard) < 9 or len(source) < 9:
+        return False
+    match = SequenceMatcher(None, heard, source, autojunk=False).find_longest_match(0, len(heard), 0, len(source))
+    return match.size >= 9
 
 
 def _file_ready(path: Path) -> bool:
@@ -522,8 +548,12 @@ class LocalASR:
             try:
                 segments, info = model.transcribe(audio, **kwargs)
                 parts: list[str] = []
+                heard_echo = False
                 for segment in segments:
                     text = getattr(segment, "text", "") or ""
+                    if text.strip() and _is_prompt_echo(text, self.initial_prompt):
+                        heard_echo = True
+                        continue
                     parts.append(text)
             except ASRUnavailableError:
                 raise
@@ -543,7 +573,9 @@ class LocalASR:
                 except (TypeError, ValueError):
                     self.last_duration = None
             self.last_transcribe_seconds = time.perf_counter() - started
-        return "".join(parts).strip()
+        result = "".join(parts).strip()
+        # 即使只检测到提示词回声也返回空串（上层会提示没听清），绝不把提示词送进对话。
+        return "" if heard_echo and not result else result
 
     def transcribe_samples(self, samples: Any, sample_rate: int = 16000, language: str | None = None) -> str:
         """识别 float32/int16 波形（一维或 ``(frames, channels)``）；非 16 kHz 自动重采样。"""

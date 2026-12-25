@@ -116,7 +116,9 @@
 - 固定规则护栏（2025 禁加油、积分/最快圈、轮胎两配方、罚时/旗语/安全）与情绪支持原则保留。
 
 ### 2.7 手柄 PTT 与一键重置对话
-- 设置 → 语音与收音 → **手柄 PTT 按键**：可选 `A/✕Cross、B/○Circle、X/□Square、Y/△Triangle、LB/L1、RB/R1、LT/L2、RT/R2、Back/Create、Start/Options、LS/L3、RS/R3、方向键`。**不再轮询 XInput，也不需要 Steam Input**：直接读取 F1 25 `Event BUTN.buttonStatus` 位掩码（游戏自身识别 DualSense 等手柄），后台无需系统手柄钩子。与键盘绑定互斥共存，先按下的键触发，所有按住的绑定键松开后结束收音；未绑定/无手柄不影响键盘与语音。
+- 设置 → 语音与收音 → **手柄 / UDP 按键 PTT**：**推荐在 F1 25「设置 → 控制」把想用的手柄/方向盘键绑定到 `UDP Action 1–12`，再在应用里选择同一编号**。应用按官方 F1 25 `Event BUTN.buttonStatus` 位读取（`UDP Action 1..12 = 0x00100000..0x80000000`），只响应真正按下的那一个 UDP 按键；其他手柄键、菜单键或游戏内 TR 键不会触发。**不再轮询 XInput，也不需要 Steam Input**，后台无需系统手柄钩子。
+- **关闭**：选择「关闭 · 不绑定手柄 / UDP 按键」（保存值 `""`）后，任何手柄 / UDP 原始掩码都不会启动收音、打断播报或提交问题；键盘 PTT 与界面按钮仍可用。与键盘绑定互斥共存，先按下的键触发，所有已按住的绑定键松开后结束收音。
+- **物理按键直读**：仍可选 `A/✕Cross、B/○Circle、X/□Square、Y/△Triangle、LB/L1、RB/R1、LT/L2、RT/R2、Start/Options、LS/L3、RS/R3、方向键`，但位映射已按官方规范修正（面键 `A=0x1、Y=0x2、B=0x4、X=0x8`，方向键 `左/右/上/下=0x10/0x20/0x40/0x80`，`Start=0x100、LB=0x200、RB=0x400、LT=0x800、RT=0x1000、LS=0x2000、RS=0x4000`）。这些是游戏上报的**原始物理按键**，不跟随游戏内 TR 绑定；选了它，在菜单或驾驶中按到该键也会触发，所以优先用 UDP Action。官方 F1 25 的 `BUTN` 不上报独立的 Back/Create 位，因此该选项已从直读列表移除。
 - 主界面顶栏新增 **「重置对话」**：单击立即取消当前生成/播报，清空实时对话记录、主动建议、待处理触发与事件流，留下新的待命提示；**不会清除车手生涯档案、自定义素材、API 设置或当前赛况遥测**。重置后新问题从干净上下文开始，仍会读取当前车手的最新档案记忆。
 
 ### 2.8 中英混读
@@ -467,6 +469,12 @@ python -m venv .venv
 ---
 
 ## 更新日志
+
+### v1.6.1 — 2026-12-25
+- **修复语音识别把提示词当玩家发言**：根因是 `AudioEngine._init_asr` 传给 faster-whisper 的 `initial_prompt` 含“车手用简体中文提问”。按键误触/静音/低噪声短音频（日志中的 0.28–0.30 秒片段）会让 Whisper 把提示词复述成转写，随后被当成玩家问题发给 AI。运行时不再传任何 `initial_prompt`；`LocalASR` 另加保守的提示词回声过滤（与提示词有 ≥9 个连续字符相同才丢弃，不误伤“undercut 还是 overcut”等正常短句）。真实本地模型复测：0.28/0.3/1.0 秒静音与低噪声全部返回空串，不再产生用户消息或 LLM 请求。
+- **修复手柄 / UDP 按键 PTT 误触发与不工作**：旧 `TELEMETRY_BUTTON_BITS` 误用了 XInput 风格位序，导致按 Square/X（`0x8`）被当成 DPadDown、Cross/A（`0x1`）被当成 DPadLeft 等；现按 F1 25 官方 Button flags 修正全部物理键位，并新增游戏内 `UDP Action 1–12`（`0x00100000..0x80000000`）支持。设置页提供「关闭 · 不绑定手柄 / UDP 按键」、推荐 UDP Action 分组与带风险说明的物理按键分组；未绑定或关闭时任何掩码都不会触发，关闭时若正按住会立即释放。旧配置里的 `DPadDown` 等合法绑定保留，但现在只对应真实按下的那个键。
+- **英文风格下本地直出播报统一英文**：`style_output_language` 统一识别 13 种英文模式（`original_english`、各 `*_en`、各英文原声选段）。排位 S1/S2/S3 分段对比、Q3 全员排名、排位名次下降等不经过大模型的直出消息现在同时生成英文版本，按播报时的风格选择；英文下聊天文本、建议标题、事件标签与送入 TTS 的句子均为英文（如 `Sector 1: 28.000 seconds. That's the fastest sector so far.`）。规则护栏在英文风格下也改用英文纠正句 `CORRECTIONS_EN`，不再中英混播；中文风格保持原中文文案。
+- **测试**：新增 `tests/test_asr_prompt_guard.py`、`tests/test_english_local_announcements.py`，更新 `tests/test_gamepad.py`；全量 **263 passed**。真实本地 Piper 英文合成确认走 `bilingual-en-piper`，未调用真实外部模型、未下载大文件、未改网络配置。
 
 ### v1.6.0 — 2026-12-25
 - **新增 Carlo Santi（卡洛·桑蒂）2026 巴塞罗那站之后三版**：按用户要求补齐纯英文 TTS `santi_ferrari_en`（`kind=english_original`）与英文真实原声 `santi_audio_replay`（`kind=gp_audio_replay`，`voice_pack_id="santi"`），并同源提供中文原生 TTS `santi_ferrari`；注册表由 17 扩为 **20 种**（六位工程师 × 三版 + `default` + `original_english`）。归属交叉核对：Carlo Santi 是 2026 法拉利 Lewis Hamilton（#44）的比赛工程师，巴塞罗那首胜是其代表节点；严格只取巴塞罗那站之后（2026-06-15 起筛选，实际公开片段 2026-06-27 至 2026-12-06），不复用 Adami 2025 或其他车厂语料。
