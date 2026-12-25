@@ -4,6 +4,8 @@
 > 这份文档是**照做手册**，不是讨论稿。不要重新设计架构，不要改动用户已有的提示词与规则护栏，不要临时去试未经文档验证的捷径。
 > 按顺序从第 0 节走到第 8 节即可把**任意一位 F1 比赛工程师**（如 GP、Will Joseph、Peter Bonnington 等）在任意赛季公开电台里的声音蒸馏成 GRIDMIND `/styles` 页面里的可切换对话风格。
 > 本文所有路径、参数、阈值和命令均已在本项目（GRIDMIND v1.2.3+）实际跑通验证。
+>
+> **v1.5.0 实战修订（2026-12-25）**：先加读 [第 10 节](#10-v150-实战修订从真实翻车提炼的强制检查)。人名归属必须以当年权威名单为准，不能从通道车号或口头禅猜；换人/纠正归属时不要复用旧工程师文案；高噪口音下可靠金句可以少于 60 条，但绝不凑数；用户要求“不提及原车手姓名”时必须同时处理模型可见文本、流式/mock/TTS、真试跑与真实原声 MP3；扩展多工程师多版本、脚本扫描与旧测试硬编码的坑也一并记录在此。
 
 ---
 
@@ -592,14 +594,18 @@ git status --short
 
 .\.venv\Scripts\python.exe -X utf8 -c @"
 import json, pathlib, re, subprocess, sys
-staged = subprocess.check_output(['git', 'diff', '--cached', '--name-only'], text=True, encoding='utf-8').splitlines()
-assert not any(f.startswith(('models/', 'data/', '.cache/', 'logs/', '.venv/')) for f in staged), 'Forbidden dir staged: ' + str(staged)
+staged_all = subprocess.check_output(['git', 'diff', '--cached', '--name-only'], text=True, encoding='utf-8').splitlines()
+# 对已暂存删除（D）的文件 git show :path 会失败；内容扫描只遍历仍存在的新增/修改/复制/重命名文件。
+staged = subprocess.check_output(['git', 'diff', '--cached', '--name-only', '--diff-filter=ACMR'], text=True, encoding='utf-8').splitlines()
+deleted = subprocess.check_output(['git', 'diff', '--cached', '--name-only', '--diff-filter=D'], text=True, encoding='utf-8').splitlines()
+assert not any(f.startswith(('models/', 'data/', '.cache/', 'logs/', '.venv/')) for f in staged_all), 'Forbidden dir staged: ' + str(staged_all)
 cfg_p = pathlib.Path('data/config.json')
 secrets = []
 if cfg_p.exists():
     cfg = json.loads(cfg_p.read_text(encoding='utf-8'))
     secrets = [v for k, v in cfg.items() if isinstance(v, str) and len(v) >= 8 and any(s in k for s in ('key', 'token', 'secret'))]
-pat = re.compile(rb'(sk-[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})')
+# 把带连字符的占位密钥也纳入检测；不要忽略真实配置值的比对。
+pat = re.compile(rb'(sk-[A-Za-z0-9_-]{20,}|gho_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)')
 bad = []
 home_user = pathlib.Path.home().name.encode('utf-8')
 for f in staged:
@@ -607,8 +613,9 @@ for f in staged:
     for s in secrets:
         if s.encode('utf-8') in blob: bad.append((f, 'real api key'))
     if pat.search(blob): bad.append((f, 'token pattern'))
+    if b'C:\\Users\\' in blob or b'C:/Users/' in blob: bad.append((f, 'absolute user profile path'))
     if home_user and home_user in blob: bad.append((f, 'windows username'))
-print('staged count:', len(staged), 'scan findings:', bad)
+print('scanned:', len(staged), 'deleted:', len(deleted), 'scan findings:', bad)
 assert not bad, 'SECRET LEAK: ' + str(bad)
 print('SECRET SCAN PASSED')
 "@
@@ -648,3 +655,87 @@ git ls-remote origin main
 | 测试 mock 模式下页面徽章显示“真实模型” | `service.api_ready()` 在 mock 下按设计返回 `True` | 用 `/api/styles` 的 `api_ready` 与 `mock` 字段共同判断（`api_ready and not mock`） |
 | 在英文风格下用户反馈“输入中文不显示、回答正常” | 旧版 `chatSending` 吞掉慢请求期间的第二次发送，完成时又清空输入框 | 已在 v1.2.3 修为乐观入队 FIFO + 失败退回原文，**不要回退 `app.js` 的 `chatQueue` 逻辑** |
 | `git push` 打印红色 `NativeCommandError` | git 把进度输出到 stderr，PowerShell 当作错误流显示 | 用 `git ls-remote origin main` 与 `git rev-parse HEAD` 比对，hash 一致即推送成功 |
+
+---
+
+## 10. v1.5.0 实战修订：从真实翻车提炼的强制检查
+
+> 本节是对前文的补充约束：前文模板仍是基础，但凡与本节冲突，以本节更严格的归属、证据与姓名规则为准。相关真实项目版本为 GRIDMIND v1.5.0（2026-12-25）。
+
+### 10.1 第一铁律：先确认“哪一年、哪支车队、哪位车手、哪位工程师”，再拉音频
+
+**真实事故**：v1.3.0 曾仅凭 Mercedes 63 号车（George Russell）通道里的声音温暖、成熟、会鼓励人，就把它命名为 Bono 风格。实际上 2025 赛季：
+
+| 工程师 | 2025 车队 | 2025 服务车手 / 车号 | 权威交叉来源示例 |
+|---|---|---|---|
+| Gianpiero “GP” Lambiase | Red Bull Racing | Max Verstappen / 1 | 车队公开名单、2025 全年报道 |
+| **Marcus Dudley** | Mercedes | **George Russell / 63** | PlanetF1 2025 race-engineer 对照表；Motorsport 2025-10 墨西哥站报道直接称其为 Russell 的比赛工程师 |
+| **Peter “Bono” Bonnington** | Mercedes | **Andrea Kimi Antonelli / 12** | PlanetF1 2025 race-engineer 对照表；Motorsport/Formula1 等 2025 图片与新秀赛季报道 |
+| Riccardo Adami | Ferrari | Lewis Hamilton / 44 | 2025 法拉利车手-工程师公开名单 |
+| Bryan “Bozzi” Bozzi | Ferrari | Charles Leclerc / 16 | 2025 法拉利车手-工程师公开名单 |
+
+**必须照做：**
+
+1. 在填写参数卡前，用当赛季官方车队/Formula 1 页面、当赛季可靠媒体或赛会无线电文字报道交叉核对 `YEAR + TEAM_EN + DRV_EN + ENG_EN`。至少两个独立来源；不能拿别的年份、其他车手、历史名气或“听起来像”来代替。
+2. OpenF1 的 `driver_number` 只能确定“这是哪位车手的无线电通道”，**不能告诉你工程师是谁**。梅奔/法拉利同队两台车的工程师不同；同级/年轻车手车组也可能共享口头禅。
+3. 声纹聚类只能区分“两个主要说话人”，不能给出姓名。`C0/C1` 的确认依据应是同簇里工程师职责句（直接称呼该通道车手、给 box/push/轮胎/刹车/罚时/红旗/调查指令）对车手情绪/抱怨句。用中位基频、语速、直接称呼与全文样本交叉判断；`auto` 只是猜测。例：真实 Antonelli 通道的 C0 中位 F0 约 197.5 Hz、含高音情绪喊声，是车手；C1 约 131.6 Hz、说 “Okay, copy / we're just looking into that / best into the end, mate”，才是 Bono。
+4. 如果抓错或标错工程师：**不要删除有价值的旧人格**（它其实属于同队另一位工程师）。将旧模块、常量、Style ID、展示名、音色 key、mock 前缀、测试名、文档、截图全部重命名给真正的人（例：`bono_mercedes → marcus_mercedes`、`bono_warm → marcus_warm`，显示为 Marcus · 马库斯·达德利）；旧语料缓存目录一并改到新 slug。然后为真正目标用正确 `driver_number` 重新抓取、重新 VAD/ASR/精筛，从头写新模块。
+5. **更换归属后的新工程师文件绝不能复制旧工程师的 exemplar、口头禅、统计或 `source_en`。** 本次给真实 Bono 写初稿时曾不慎把拉塞尔组的 “These laps are good / Brilliant job / We'll try again next lap” 等带入；逐条核对 `source_en` 与真实 12 号车净语料后全部删除，只保留 12 号车证据。把这一步写进 review checklist：对每条 `source_en` 在目标语料里 grep；搜不到的只能声明为合理风格改写，不能写成“原话感参考”。
+6. 产品、README、页面与当前版本说明只保留正确归属，不写“以前误标/旧版错误”之类的追溯痕迹；不要为了掩盖历史而私自强推重写公共 Git 历史，正常新提交修正当前树即可。真实拉塞尔版本按用户要求保留，但必须归到真正的工程师名下。
+
+### 10.2 语料少或口音重：宁可保守交付，也不要凑 60 条“确定原话”
+
+- 前文第 5 节目标 60–120 条是**质量充足时的目标**，不是硬凑指标。实际可靠量：GP 46（精筛 61）、Marcus 46（精筛 61）、真实 Bono 25（精筛 37，总时长仅约 1.69 分钟）、Adami 20 条自动清晰 + 1 条人工打捞 = 21（精筛 38，意大利口音高噪错听多）、Bozzi 34（精筛 43）。
+- “机器精筛干净”不代表逐字准确。`turns_clustered.json` 里仍可能有同音人名、残句、串话、重复幻听；引用前逐条读文本并回查原句。不能用 ASR 误听词塑造人格，如把 “pace” 听成 “face”、“height” 听成 “head”、“Soft” 听成 “software” 时，要么丢弃该词/该轮，要么在 provenance 明示可疑并仅取可确认语义。
+- 可靠证据少时，只固化反复出现的能力/节奏/语气；其他 9 场景示例都标成风格改写并说明“非原话”。不得把别工程师的口头禅、通用 F1 热血台词伪装成目标口头禅。模型生成的表面像样文案不能反过来当语料证据。
+- 统计数字永远按 `refined/prosody_report.json` 如实写；在 metadata 中更新真实原始/精筛/最终采纳数量。上述原始、精筛、采纳条数只属于对应工程师，不得沿用别人的数字。
+
+### 10.3 姓名禁令：不只改提示词，要覆盖全输出链与原声
+
+本项目用户要求：这几位工程师不得提到其原本服务的车手姓名。受限制家族（含 `_en` 英文 TTS、中文、mock；原声包也适用）与 2025 原车手映射：
+
+| style family | 原服务车手/别名文件必须识别（示例） | 替换词（中文风格 / 英文风格） |
+|---|---|---|
+| `gp_lambiase*`, `gp_audio_replay` | Max / Maxie / Verstappen / 维斯塔潘 / 马克斯 / 麦克斯 | 伙计 / mate |
+| `marcus_*` | George / Georgie / Russell / 乔治 / 拉塞尔 | 伙计 / mate |
+| `bono_*` | Kimi / Antonelli / Andrea Kimi / 基米 / 安东内利 | 伙计 / mate |
+| `adami_*` | Lewis / Hamilton / 刘易斯 / 路易斯 / 汉密尔顿 | 伙计 / mate |
+| `bozzi_*` | Charles / Leclerc / 夏尔 / 查尔斯 / 勒克莱尔 | 伙计 / mate |
+
+1. **提示词/少样本层**：清除 `PROMPT_OVERLAY / EXEMPLARS / SAMPLE_DIALOGUES / preview_lines / tts_preview_text` 中所有真实车手姓名（包括其他现役或传奇车手，避免“不要让拉塞尔过去”这类示例）。负向规则不要再把禁词逐个列出来（模型可能照抄/泄漏）；统一写“绝不提任何真实车手姓名、昵称、缩写或中文译名”。文档归属可以用真名，模型运行文本不可以。
+2. **模型原始英文风格也含特殊坑**：`gp_lambiase_en` 原示例有 “faster than Norris”“Max, just to confirm…”；批量替换后要人工读 `the driver` / `mate` 是否产生病句；`原文参考` 中把姓名去掉了要注明为节奏参考而不是伪造原话。
+3. **确定性运行护栏**：参考 `pitwall/driver_names.py`。流式在 `sanitize_response` 与 circus 泄漏过滤之后、显示和 `_enqueue_speech` 之前对每个完整句应用 `redact_original_driver_names(piece, style_id)`；同步覆盖 `preview_style_trial` 的真实返回与 mock、`mock_style_reply` 包装、隐藏静默回答（其文本会在下一轮重播）、错误进站兜底句。只对受限家族生效，不改 `default/original_english`。替换后清理重复逗号/称呼；英文 `Max` 必须大小写敏感，避免把 `max speed / maximum` 改成 `mate`；`Verstappen` 等仍不区分大小写。`Andrea`、`George` 等不要误伤英文普通词；以词边界和测试集控误报。
+4. **do not rely on prompt**：真实 API 输出为概率结果，必须写测试：遍历 `STYLE_REGISTRY` 所有受限 style 的 prompt/preview/tts/sample/exemplar/keywords/source_en 断言无姓名；逐个 mock 场景调用后断言无姓名；真实 API 至少测英文版与高风险夸奖/安抚/罚时场景；对含姓名输入模拟模型泄漏时断言显示与 TTS 都是脱敏版本。中文与英文测试都不可少。
+5. **原声包比文本更严格**：真实 MP3 如果说了姓名，改目录文字没有用，必须**直接排除该录音片段**。GP v1.2 旧包 30 条中 9 条含真实车手姓名（如 `Copy, Max.`、`Stay on the inside, Max.`、`praise_untouchable` 等），v1.5.0 全部删除，保留 21 条，同时删除对应 `gp_voice.py` 本地关键词映射并更新旧测试 `>=25` 为精确数量。新包的 `catalog.json` `text_en/zh_summary` 也不得含姓名；加载时再次脱敏作纵深防御。要说明原声选段是真实历史录音，不叠加文字 TTS 的随机角色演出。
+
+### 10.4 三版扩展：中文原生 TTS + 纯英文 TTS 配音 + 英文真实原声
+
+从 v1.5.0 起，每个真实语料工程师应尽量提供三版，GP 已有后二者但需纳入新护栏：
+
+- **中文原生 TTS**：`kind="tts_prompt"`，原 `*_mercedes / *_ferrari` ID，中文为主保留英文术语。语音 `auto` 映射到各自通用 Piper 预设 `marcus_warm / bono_warm / adami_steady / bozzi_clear`。
+- **纯英文 TTS 配音**：新增 `<slug>_en`、`kind="english_original"`，`prompt_overlay`/示例全英文原生编写，不逐字机翻中文稿；`tts_voice_profile` 对 `_en` 映射 `male_clear`（本地 `en_GB-northern_english_male` 通用男声）。`preview_lines`、`tts_preview_text`、mock 输出必须零汉字；本项目的 mock 用 `Demo (...)` 英文前缀。真实 `deepseek-flash` 验证四版均 `ok=True, simulated=False, guard=[], CJK=False, name=False`。给英文法拉利风格保留 circus 行为时，`FERRARI_CIRCUS_IDS` 要含 `_en`，`PIT_TRAP_FALLBACKS` 要有英文兜底句并过护栏。
+- **英文真实原声**：新增 `<slug>_audio_replay`，`kind="gp_audio_replay"`（历史兼容值），`voice_pack_id` 指向包。不要复制 `gp_voice.py` 加一堆 if；推荐通用 `pitwall/radio_voice.py::PackAdapter` 与 `pitwall/assets/<slug>_voice/`。由已审读的 `refined/gp_clean_turns.json` 取整段 VAD 边界 `[t0,t1]`，用 `build_voice_pack.encode_mp3` 转 44.1k 单声道 64kbps MP3，只取无真实姓名、清晰通用、不误导具体赛况的短句。本次真实片段数/体积：Marcus 18/约385 KB、Bono 16/约258 KB、Adami 11/约185 KB、Bozzi 12/约209 KB；四套装完总计约 1.04 MB，不要硬凑 GP 的30条或声称字字准确。
+
+**多包接入容易漏改的硬编码：**
+
+- `gp_voice.py` 的方法名/结构继续兼容 GP，但新包不能直接共用 `VOICE_DIR`。`PackAdapter` 须暴露 `load_pack/catalog_summary/clip_mp3_path/public_clip_brief/build_combined_wav/local_select/build_selection_messages/parse_ai_clip_selection`；`service._run_generation` 的 replay 分支传 `style_id=active_style.id`，原声生成、重播、试听都从 `radio_voice.pack_id_for_style(style_id)` 取后端。
+- `/api/gp-voice?style_id=<replay_id>` 与 `/api/gp-voice/audio/<clip>?style_id=<replay_id>` 均按当前包查；`POST /api/gp-voice/replay` 的 body 带 `style_id`。跨包 ID 必须 404，仍保留 `..`/斜杠拒绝、同源 JSON 校验。不要复用 GP 的 clip_id 当新包默认试听，`preview_style_tts` 从对应包取前两条有效 ID。
+- `dialogue_styles.js/html` 原先硬编码 “ORIGINAL GP VOICE PACK / GP CLIPS / GP 原声库 / 30段 / 试听 GP 原声（Box+Push）”；必须改为动态读取 `style.voice_pack_id` 与 catalog 的 `engineer_label`，标题、语气角色、计数、`data-audio-url`、示例喇叭、试听按钮、试跑音频 URL 全部带/显示对应包。切换工程师时清空旧 `voicePack` 并按 `style_id` 重新拉目录，防止并发返回覆盖。
+- 主界面 `app.js` 的重播按钮原写死 “重播 GP 原声”；改为读消息 `meta.clip_engineer_label` 和 `meta.dialogue_style`，POST 带 `style_id`。`main.py` 原声路由要 import 适配层；`service.preview_style_trial`、`replay_gp_clips` 加默认 `style_id="gp_audio_replay"` 保持旧测试兼容但新路径必须传实际 ID。方法内残留的 `voice.` 未定义、固定 GP 文案、`dialogue_style` 写死都是重构典型错，改完跑四套新包集成测试而不是只测 GP。
+- 增加新音色 key 不只改 `VOICE_PROFILES`：还必须同步 `pitwall/config.py` 白名单、`audio/engine.py`、`service.preview_style_tts`、`static/index.html` 下拉选项、`test_voice_profile.py` 的合法 key/映射/真实合成列表。若同时重命名 Style ID 与音色 key，测试里任何旧映射（如应为 `marcus_mercedes → marcus_warm`、`bono_mercedes → bono_warm`）都要同步。
+
+### 10.5 缓存路径、日志与脚本细节（真实踩坑）
+
+1. **重命名 `.cache` 语料目录后 `clip_path` 过期**：`build_dataset/refine_corpus` 把 `clip_path` 写成相对 `ROOT` 的旧目录路径（如 `.cache/f1_style_bono/audio/...`）。把旧缓存改名给 Marcus、新 Bono 复占 `.cache/f1_style_bono` 后，再用 `ROOT / turn["clip_path"]` 切原声会 `FileNotFoundError`，甚至可能错读另一个人的缓存！切包脚本必须按当前语料目录解析：`mp3 = cache / "audio" / Path(t["clip_path"]).parent.name / Path(t["clip_path"]).name` 并断言存在；最稳妥是产出后不再改目录名，且用独立 slug 直到最终归档。重命名后重新跑相关脚本验证，不要只确认 JSON 能读。
+2. **原声文件在磁盘但 manifest 改名/删条目**：GP 过滤姓名后要删除对应 MP3 与目录条目并重算 `clip_count/total_bytes`；本地 fallback、样例 `clip_id`、README/统计固定数字、测试精确数量全同步。只删 MP3 不改 fallback 会导致 `local_select` 返回无效 ID。
+3. **PowerShell `*>` 日志编码**：`python ... *> file.log` 在 Windows PowerShell 5 可能写 UTF-16LE，Python `read_text(encoding="utf-8")` 会 `UnicodeDecodeError: 0xff`。读取用 `Get-Content -Encoding UTF8` 或 `-Encoding Unicode` 对应实际编码；更稳是直接在 Python 里捕捉/写 UTF-8 日志。下载工具已 `reconfigure(encoding="utf-8")`，但重定向层仍可能转码。
+4. **OpenF1 429/超时**：本次并行 `/team_radio` 拉到部分 429，脚本保存 `parts/*.json` 支持断点；改 `--workers 1` 重跑不会重复请求已有 part，补齐后成功。不要提高并发/忽略错误，也不要因 `clips=0` 判定脚本 bug（公开片段本来稀疏）。
+5. **真实 API 试跑脚本自身的下标错误**：`FakeAudio.events` 里 `ack` tuple 与 `speech` tuple 长度不同（前者时间在 `[1]`、后者在 `[2]`），写统计时先统一结构再索引；验证脚本报错不要误判成产品逻辑错，先看 traceback 行号与已产出事件。对外只打印布尔/文本/guard，不打印 Key。
+
+### 10.6 测试与提交扫描的增量修正
+
+- **旧断言会因扩展正常失败，必须翻新而不是放宽**：`test_voice_profile` 预期 key、`test_radio_engineer_http` 短标签带 🤡、`test_gp_voice_modes` `>=25→==21`、原 `test_bono_mercedes_style` 随旧版本重命名为 `test_marcus_mercedes_style`（前缀改 Marcus，新 Bono 另测）。新测试应断言注册总数 17、四英文 TTS 9 场景且零汉字、所有受限运行文本零姓名、五个原声包含精确条数/WAV 可解码/路径安全/按 style_id 隔离。最终全量 **226 passed**。
+- **不要把 `sk-...` 形状的占位符写进测试**：即使明显是假密钥，安全扫描正则也会命中（特别带连字符时旧 `[A-Za-z0-9]` 还漏检）。统一用 `"unit-test-placeholder-not-a-real-credential"` 等非 `sk-` 形状；扫描正则扩成 `sk-[A-Za-z0-9_-]{20,}`，但真实密钥比对始终来自只读 `data/config.json` 内存值，绝不打印/落盘/复制进缓存。
+- **暂存删除文件让 `git show :path` 报 fatal**：§8.2 新版已分开 `staged_all` 与 `--diff-filter=ACMR`，仅对仍存在文件读 blob；删除若干 `gp_voice/*.mp3` 是预期的，可额外断言 deleted 都在允许目录。不要因为扫描器报 `does not exist in index` 就跳过扫描或重新加回违规文件。
+- **CRLF 噪音**：该仓库某些既有文件（如 README/service/main）在索引内为 CRLF，另一些为 LF。用 `git diff --check` 可能对合法 CRLF 新行报 trailing whitespace；先 `git ls-files --eol` 确认原格式再用 `git -c core.whitespace=cr-at-eol diff --check`。新文件统一 LF；不要整文件行尾翻转制造千行 diff。
+- **图片证据路径**：每次大改版本用独立新截图目录（如 `.cache/v1_5_shots`），覆盖/清理旧截图，不把带旧归属的截图继续当交付证据；`.cache` 仍不入 Git。最终核对 `git ls-remote origin main == git rev-parse HEAD`。
