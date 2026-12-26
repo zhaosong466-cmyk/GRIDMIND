@@ -51,7 +51,7 @@ def _runtime_texts(st):
 
 
 def test_santi_three_editions_are_registered_and_owned() -> None:
-    assert len(STYLE_REGISTRY) == 20 and all(sid in STYLE_REGISTRY for sid in SANTI_IDS)
+    assert len(STYLE_REGISTRY) == 24 and all(sid in STYLE_REGISTRY for sid in SANTI_IDS)
     zh, en, replay = get_style("santi_ferrari"), get_style("santi_ferrari_en"), get_style("santi_audio_replay")
     assert zh.kind == "tts_prompt" and en.kind == "english_original" and replay.kind == "gp_audio_replay"
     assert "卡洛·桑蒂" in zh.name and "Carlo Santi" in zh.description and "Carlo Santi" in en.description

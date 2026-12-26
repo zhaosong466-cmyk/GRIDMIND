@@ -18,6 +18,8 @@ _GEORGE_RE = re.compile(r"(?<![A-Za-z])Georg(?:e|ie)(?![A-Za-z])(?:['’]s)?|Rus
 _KIMI_RE = re.compile(r"(?<![A-Za-z])(?:Andrea\s+)?Kimi(?:\s+Antonelli)?(?![A-Za-z])(?:['’]s)?|(?<![A-Za-z])Antonelli(?![A-Za-z])|安东内利|基米(?:·安东内利)?|安德烈亚(?:·基米)?|安德里亚", re.I)
 _LEWIS_RE = re.compile(r"(?<![A-Za-z])(?:Lewis(?:\s+Hamilton)?|Hamilton)(?![A-Za-z])(?:['’]s)?|刘易斯(?:·汉密尔顿)?|路易斯(?:·汉密尔顿)?|汉密尔顿", re.I)
 _CHARLES_RE = re.compile(r"(?<![A-Za-z])(?:Charles(?:\s+Leclerc)?|Leclerc)(?![A-Za-z])(?:['’]s)?|夏尔(?:·勒克莱尔)?|查尔斯(?:·勒克莱尔)?|勒克莱尔", re.I)
+_LANDO_RE = re.compile(r"(?<![A-Za-z])Lando(?:\s+Norris)?(?![A-Za-z])(?:['’]s)?|(?<![A-Za-z])Norris(?![A-Za-z])|兰多(?:·诺里斯)?|诺里斯", re.I)
+_OSCAR_RE = re.compile(r"(?-i:(?<![A-Za-z])Oscar(?:\s+Piastri)?(?![A-Za-z])(?:['’]s)?)|(?i:(?<![A-Za-z])Piastri(?![A-Za-z]))|奥斯卡(?:·皮亚斯特里)?|皮亚斯特里", re.I)
 
 
 def style_family(style_id: Any) -> str:
@@ -29,6 +31,8 @@ def style_family(style_id: Any) -> str:
             ("adami", ("adami_",)),
             ("santi", ("santi_",)),
         ("bozzi", ("bozzi_",)),
+        ("will", ("will_",)),
+        ("tom", ("tom_",)),
     ):
         if any(sid == p or sid.startswith(p) for p in prefixes):
             return family
@@ -40,7 +44,7 @@ def is_name_restricted_style(style_id: Any) -> bool:
 
 
 def _pattern(family: str) -> re.Pattern[str] | None:
-    return {"gp": _MAX_RE, "marcus": _GEORGE_RE, "bono": _KIMI_RE, "adami": _LEWIS_RE, "santi": _LEWIS_RE, "bozzi": _CHARLES_RE}.get(family)
+    return {"gp": _MAX_RE, "marcus": _GEORGE_RE, "bono": _KIMI_RE, "adami": _LEWIS_RE, "santi": _LEWIS_RE, "bozzi": _CHARLES_RE, "will": _LANDO_RE, "tom": _OSCAR_RE}.get(family)
 
 
 def neutral_address(style_id: Any) -> str:

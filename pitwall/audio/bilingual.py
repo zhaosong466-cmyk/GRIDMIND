@@ -98,6 +98,20 @@ VOICE_PROFILES: dict[str, dict[str, Any]] = {
         # Measured Santi 2026 post-Barcelona automatic F0 estimate ~154 Hz, median ~3.26 words/s.
         "zh_pitch": -1.4, "en_pitch": 0.0, "en_fallback_pitch": -1.2, "rate_mult": 1.02,
     },
+    "will_bright": {
+        "label": "Will 风清亮英式男声（通用男声调音）",
+        "zh_model": ZH_MALE_MODEL,
+        "en_model": EN_MALE_MODEL,
+        # Measured Will Joseph 2026 clean-set F0 median ~140.4 Hz, pace ~3.53 words/s.
+        "zh_pitch": -1.6, "en_pitch": 0.0, "en_fallback_pitch": -1.2, "rate_mult": 1.04,
+    },
+    "tom_calm": {
+        "label": "Tom 风低沉稳重男声（通用男中音调音）",
+        "zh_model": ZH_MALE_MODEL,
+        "en_model": EN_MALE_MODEL,
+        # Measured Tom Stallard 2026 clean-set F0 median ~128.5 Hz, pace ~3.61 words/s.
+        "zh_pitch": -2.5, "en_pitch": 0.0, "en_fallback_pitch": -2.2, "rate_mult": 1.0,
+    },
 }
 
 VALID_VOICE_PROFILES = set(VOICE_PROFILES.keys())

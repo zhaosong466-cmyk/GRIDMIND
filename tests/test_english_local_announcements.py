@@ -26,6 +26,7 @@ def test_every_english_style_is_identified_and_chinese_styles_stay_chinese() -> 
     english = {
         "original_english", "gp_lambiase_en", "marcus_mercedes_en", "bono_mercedes_en",
         "adami_ferrari_en", "bozzi_ferrari_en", "santi_ferrari_en",
+        "will_joseph_en", "tom_stallard_en",
         "gp_audio_replay", "marcus_audio_replay", "bono_audio_replay",
         "adami_audio_replay", "bozzi_audio_replay", "santi_audio_replay",
     }

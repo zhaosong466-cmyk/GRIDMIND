@@ -16,7 +16,7 @@ def test_config_tts_voice_profile_validation(tmp_path: Path) -> None:
     assert cfg.get("tts_voice_profile") == "auto"
     cfg.update({"tts_voice_profile": "gp_baritone"})
     assert Config(tmp_path / "cfg.json").get("tts_voice_profile") == "gp_baritone"
-    for pid in ("marcus_warm", "bono_warm", "adami_steady", "bozzi_clear", "santi_steady"):
+    for pid in ("marcus_warm", "bono_warm", "adami_steady", "bozzi_clear", "santi_steady", "will_bright", "tom_calm"):
         cfg.update({"tts_voice_profile": pid})
         assert Config(tmp_path / "cfg.json").get("tts_voice_profile") == pid
     cfg.update({"tts_voice_profile": "unknown-voice"})
@@ -47,6 +47,8 @@ def test_audio_engine_auto_voice_profile_mapping(tmp_path: Path) -> None:
         "marcus_audio_replay": "male_clear", "bono_audio_replay": "male_clear",
         "adami_audio_replay": "male_clear", "bozzi_audio_replay": "male_clear",
         "santi_ferrari": "santi_steady", "santi_ferrari_en": "male_clear", "santi_audio_replay": "male_clear",
+        "will_joseph": "will_bright", "will_joseph_en": "male_clear",
+        "tom_stallard": "tom_calm", "tom_stallard_en": "male_clear",
     }
     for style_id, pid in expected.items():
         cfg._data.pop("tts_voice_profile", None)
@@ -123,7 +125,7 @@ def test_service_style_preview_uses_gp_baritone_for_gp_style(tmp_path: Path) -> 
         assert fake.calls and fake.calls[-1][1] == "gp_baritone"
         await svc.preview_style_tts("gp_lambiase_en")
         assert fake.calls and fake.calls[-1][1] == "male_clear"
-        for sid, pid in (("marcus_mercedes", "marcus_warm"), ("bono_mercedes", "bono_warm"), ("adami_ferrari", "adami_steady"), ("bozzi_ferrari", "bozzi_clear"), ("santi_ferrari", "santi_steady"), ("santi_ferrari_en", "male_clear")):
+        for sid, pid in (("marcus_mercedes", "marcus_warm"), ("bono_mercedes", "bono_warm"), ("adami_ferrari", "adami_steady"), ("bozzi_ferrari", "bozzi_clear"), ("santi_ferrari", "santi_steady"), ("santi_ferrari_en", "male_clear"), ("will_joseph", "will_bright"), ("will_joseph_en", "male_clear"), ("tom_stallard", "tom_calm"), ("tom_stallard_en", "male_clear")):
             await svc.preview_style_tts(sid)
             assert fake.calls and fake.calls[-1][1] == pid
     asyncio.run(run())
@@ -134,7 +136,7 @@ def test_new_radio_profiles_synthesize_with_generic_piper_male() -> None:
     if not (piper_dir / "zh_CN-chaowen-medium.onnx").exists() or not (piper_dir / "en_GB-northern_english_male-medium.onnx").exists():
         pytest.skip("Male voice models not downloaded in this environment")
     tts = BilingualLocalTTS(rate=1.0)
-    for pid in ("marcus_warm", "bono_warm", "adami_steady", "bozzi_clear", "santi_steady"):
+    for pid in ("marcus_warm", "bono_warm", "adami_steady", "bozzi_clear", "santi_steady", "will_bright", "tom_calm"):
         wav = tts.synthesize("收到，box box。稳住节奏，push now。", profile=pid)
         with wave.open(io.BytesIO(wav), "rb") as wf:
             assert wf.getnchannels() == 1 and wf.getnframes() > 16000

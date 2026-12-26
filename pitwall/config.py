@@ -217,7 +217,7 @@ def _coerce(key: str, value: Any) -> Any:
         if key == "thinking_mode":
             from .ai.client import normalize_thinking_mode
             return normalize_thinking_mode(text)
-        if key == "tts_voice_profile" and text not in {"auto", "gp_baritone", "male_clear", "female_default", "marcus_warm", "bono_warm", "adami_steady", "bozzi_clear", "santi_steady"}:
+        if key == "tts_voice_profile" and text not in {"auto", "gp_baritone", "male_clear", "female_default", "marcus_warm", "bono_warm", "adami_steady", "bozzi_clear", "santi_steady", "will_bright", "tom_calm"}:
             return "auto"
         if key in {"udp_host", "llm_base_url", "llm_model"} and not text:
             return default

@@ -29,6 +29,10 @@ from .marcus_mercedes_en import MARCUS_MERCEDES_EN_STYLE
 from .original_english import ORIGINAL_ENGLISH_STYLE
 from .santi_ferrari import SANTI_FERRARI_STYLE
 from .santi_ferrari_en import SANTI_FERRARI_EN_STYLE
+from .will_joseph import WILL_JOSEPH_STYLE
+from .will_joseph_en import WILL_JOSEPH_EN_STYLE
+from .tom_stallard import TOM_STALLARD_STYLE
+from .tom_stallard_en import TOM_STALLARD_EN_STYLE
 from .radio_replays import (
     ADAMI_AUDIO_REPLAY_STYLE,
     BONO_AUDIO_REPLAY_STYLE,
@@ -60,6 +64,10 @@ STYLE_REGISTRY: dict[str, DialogueStyle] = {
         SANTI_FERRARI_STYLE,
         SANTI_FERRARI_EN_STYLE,
         SANTI_AUDIO_REPLAY_STYLE,
+        WILL_JOSEPH_STYLE,
+        WILL_JOSEPH_EN_STYLE,
+        TOM_STALLARD_STYLE,
+        TOM_STALLARD_EN_STYLE,
         ORIGINAL_ENGLISH_STYLE,
     )
 }
@@ -210,6 +218,8 @@ def mock_style_reply(
     st = get_style(style_id)
     if st.id == DEFAULT_STYLE_ID:
         return None
+    if st.id in {"will_joseph", "will_joseph_en", "tom_stallard", "tom_stallard_en"}:
+        return _mock_mclaren_2026_reply(st, kind=kind, trigger=trigger, user_text=user_text, snap=snap)
     if st.id == "gp_lambiase":
         label = str((trigger or {}).get("label", ""))
         detail = str((trigger or {}).get("detail", ""))
@@ -460,6 +470,81 @@ def mock_style_reply(
         if kind == "proactive":
             return f"演示（Bozzi 风格）：Charles，{label or '当前节奏'}。数据这边暂时没有异常，保持这个执行，有变化我直接说重点。"
         return "演示（Bozzi 风格）：收到，Charles。先按现在的计划跑，哪一段有损失、需要改什么，我会说具体，不绕弯。"
+
+
+def _mock_mclaren_2026_reply(st, *, kind: str, trigger: dict[str, Any] | None, user_text: str | None, snap: dict[str, Any] | None) -> str:
+    """Deterministic, clearly-labelled local demo replies for 2026 McLaren styles."""
+    label = str((trigger or {}).get("label", ""))
+    detail = str((trigger or {}).get("detail", ""))
+    q = f"{user_text or ''} {label} {detail}".strip()
+    low = q.lower()
+    live = bool((snap or {}).get("live"))
+    if st.id == "will_joseph":
+        if not live:
+            return "演示（Will 风格）：遥测还没进来。等数据到了，我再把局面讲给你听。"
+        if any(k in low for k in ("undercut", "进站", "窗口", "box", "pit")):
+            return "演示（Will 风格）：现在局面是窗口干净，最优是这圈 box。出去就是 clean air，真跑不通我们就撤回来。"
+        if any(k in low for k in ("轮胎", "胎", "tyre", "deg")):
+            return "演示（Will 风格）：胎现在感觉怎么样，pace 怎么样？你要是想换 soft 也可以，没问题。"
+        if any(k in low for k in ("安全车", "vsc", "safety")):
+            return "演示（Will 风格）：先 stay out 压住 delta。等窗口看清了，我直接喊你 box。"
+        if any(k in low for k in ("锁死", "失误", "撞", "错", "sorry")):
+            return "演示（Will 风格）：Sorry，mate，不理想。过去了，back to the rhythm。"
+        if any(k in low for k in ("赢", "杆位", "pole", "p1", "冠军")):
+            return "演示（Will 风格）：Well done，mate，非常漂亮！全队今天的努力都值了，好好享受。"
+        if any(k in low for k in ("故障", "刹车", "传感器", "sensor", "坏")):
+            return "演示（Will 风格）：我们看到一个潜在的 sensor issue。刹车稍微留神一点，我在盯着。"
+        if kind == "proactive":
+            return f"演示（Will 风格）：{label or '当前节奏稳定'}。局面没变就按现在的跑，有窗口变化我马上叫你。"
+        return "演示（Will 风格）：收到。先按现在的节奏跑，把下一圈弄干净，剩下的我来盯。"
+    if st.id == "will_joseph_en":
+        if not live:
+            return "Demo (Will English TTS): Telemetry is not connected yet. We will read the situation once the data is in."
+        if any(k in low for k in ("undercut", "box", "pit", "window")):
+            return "Demo (Will English TTS): So the situation is, our best chance is to box now. Clean air on exit, and a fallback if it fails."
+        if any(k in low for k in ("tyre", "tire", "soft", "medium", "deg")):
+            return "Demo (Will English TTS): How are the tyres and the pace? If you want a soft, that's fine, okay."
+        if any(k in low for k in ("safety car", "vsc", "delta")):
+            return "Demo (Will English TTS): We're going to stay out, you'll get clean air. Hold the delta and listen for my call."
+        if any(k in low for k in ("mistake", "lock", "sorry", "crash")):
+            return "Demo (Will English TTS): Sorry, mate. Not ideal. Back to the rhythm."
+        if any(k in low for k in ("win", "pole", "p1", "won")):
+            return "Demo (Will English TTS): Well done mate, very well done. You and the team gave your absolute best."
+        return "Demo (Will English TTS): Keep the rhythm you're in. You drive, and I will call the window."
+    if st.id == "tom_stallard":
+        if not live:
+            return "演示（Tom 风格）：遥测还没接上。先稳住节奏，数据到了我们再定计划。"
+        if any(k in low for k in ("undercut", "进站", "box", "策略", "plan", "窗口")):
+            return "演示（Tom 风格）：目前我们主要在想 Plan A；要是窗口对了，切换到 Plan B 也有可能。先看一圈数据。"
+        if any(k in low for k in ("雨", "湿地", "wet", "rain")):
+            return "演示（Tom 风格）：现在哪个弯最湿？还是刚才那个弯吗？给我报个准信我们再决定。"
+        if any(k in low for k in ("轮胎", "胎", "tyre", "冷")):
+            return "演示（Tom 风格）：这套胎你开着顺手吗？现在大家的胎都会很冷，入弯多留点余量。"
+        if any(k in low for k in ("安全车", "vsc", "safety")):
+            return "演示（Tom 风格）：Copy，先跟住 delta。干净地跑，别在重启前送掉位置。"
+        if any(k in low for k in ("罚时", "赛道限制", "penalty")):
+            return "演示（Tom 风格）：白线内侧留余量，干净地跑。处罚的事按赛会指示执行，别分心。"
+        if any(k in low for k in ("失误", "撞", "错", "sorry")):
+            return "演示（Tom 风格）：明白，那一页翻过去了。我们还是把目标放在稳稳拿分上。"
+        if any(k in low for k in ("赢", "杆位", "pole", "积分", "赢了")):
+            return "演示（Tom 风格）：再说一次，干得漂亮，mate。分数到手，最重要是我们整场没给自己找麻烦。"
+        return "演示（Tom 风格）：Copy。保持现在的节奏，把每个弯跑干净，有情况我主动跟你说。"
+    # tom_stallard_en
+    if not live:
+        return "Demo (Tom English TTS): Telemetry is offline. Keep a steady rhythm until we have the numbers."
+    if any(k in low for k in ("undercut", "box", "pit", "plan", "strategy")):
+        return "Demo (Tom English TTS): At the moment we are thinking Plan A. If the window opens up, this could be plan B."
+    if any(k in low for k in ("rain", "wet", "water")):
+        return "Demo (Tom English TTS): Which is the wettest corner now? Give me a specific read before we commit."
+    if any(k in low for k in ("tyre", "tire", "grip", "deg")):
+        return "Demo (Tom English TTS): Are you happy on these tyres? Cold tyres everywhere right now, so keep your margin."
+    if any(k in low for k in ("safety car", "vsc")):
+        return "Demo (Tom English TTS): Copy. Hold your delta and keep it clean out there."
+    if any(k in low for k in ("penalty", "limits", "stewards")):
+        return "Demo (Tom English TTS): Stay inside the lines and keep it clean. We will deal with the stewards' call calmly."
+    if any(k in low for k in ("win", "won", "pole", "points")):
+        return "Demo (Tom English TTS): Just to say again, good job, mate. Good points and we stayed out of trouble."
+    return "Demo (Tom English TTS): Copy. Keep the rhythm and drive clean laps; I will come back to you."
 
 
 # House rule: every engineer/style response is name-free, including deterministic

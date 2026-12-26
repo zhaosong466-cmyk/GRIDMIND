@@ -37,9 +37,9 @@ ALL_REAL_NAMES = re.compile(
 )
 
 
-def test_registry_has_twenty_modes_for_six_engineers_and_original_english() -> None:
-    # 1 default + original_english + 5 engineers x 3 editions + Santi (Chinese, English TTS, original voice) = 20
-    assert len(STYLE_REGISTRY) == 20
+def test_registry_has_twenty_four_modes_for_engineers_and_original_english() -> None:
+    # 1 default + original_english + 5 engineers x 3 editions + Santi (3) + 2 McLaren 2026 engineers x 2 TTS editions = 24
+    assert len(STYLE_REGISTRY) == 24
     assert "bono_mercedes" in STYLE_REGISTRY and get_style("bono_mercedes").short_label == "Bono 风格"
     assert "marcus_mercedes" in STYLE_REGISTRY and "Bono" not in get_style("marcus_mercedes").name
     assert "bono_mercedes" not in STYLE_REGISTRY or "Dudley" not in get_style("bono_mercedes").prompt_overlay

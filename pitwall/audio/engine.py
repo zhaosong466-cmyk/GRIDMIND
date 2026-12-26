@@ -261,6 +261,10 @@ class AudioEngine:
             return "bozzi_clear"
         if style == "santi_ferrari":
             return "santi_steady"
+        if style == "will_joseph":
+            return "will_bright"
+        if style == "tom_stallard":
+            return "tom_calm"
         # Original default and English-original keep the original female voice ("其他与原版不变").
         return "female_default"
 
