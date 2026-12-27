@@ -183,6 +183,29 @@ def validate_tables(tables: Any) -> list[dict[str, Any]]:
     return out
 
 
+DOMAIN_NOTES = {
+    "race_standings": "积分口径：TOT 为当前正赛+冲刺赛合计积分；各分站格是正赛名次，冲刺赛名次不在本表显示。正赛表与冲刺赛表的 TOT 不可相加。",
+    "sprint_standings": "积分口径：TOT 仍是当前正赛+冲刺赛合计积分，不是冲刺赛单独积分；各格是冲刺赛名次，不可与正赛表的 TOT 重复累加。",
+    "rnd_progress_teams": "图表口径：横轴数字是生涯模式累计比赛场次编号（第一赛季第一场为 1），不是赛季积分、圈数或分站名次；折线没有逐点数字标签，只记录图例与可见相对走势，不把近似像素读成精确等级。",
+    "rnd_progress_axis": "图表口径：每一行横轴数字是生涯模式累计比赛场次编号（第一赛季第一场为 1）；底部名次仅照抄该刻度正下方原文，不转换成积分或推断归属。",
+}
+
+
+def _domain_notes(doc_type: str, tables: list[dict[str, Any]]) -> list[str]:
+    """Deterministic archive notes for calibrated screenshot schemas."""
+    keys = {t.get("key") for t in tables}
+    out: list[str] = []
+    if doc_type == "standings":
+        for key in ("race_standings", "sprint_standings"):
+            if key in keys:
+                out.append(DOMAIN_NOTES[key])
+    elif doc_type == "performance":
+        for key in ("rnd_progress_teams", "rnd_progress_axis"):
+            if key in keys:
+                out.append(DOMAIN_NOTES[key])
+    return out
+
+
 def validate_document(raw: Any, expected_type: str | None = None, *, allow_source: bool = False) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise CareerValidationError("识图结果必须是 JSON 对象")
@@ -195,7 +218,9 @@ def validate_document(raw: Any, expected_type: str | None = None, *, allow_sourc
         raise CareerValidationError(f"识图结果的 document_type={doc_type} 与期望 {expected_type} 不一致")
     tables = validate_tables(raw.get("tables"))
     notes_raw = raw.get("notes") if isinstance(raw.get("notes"), list) else []
-    notes = [_text(x, 500) for x in notes_raw if _text(x, 500)][:20]
+    model_notes = [_text(x, 500) for x in notes_raw if _text(x, 500)]
+    domain_notes = _domain_notes(doc_type, tables)
+    notes = (domain_notes + [n for n in model_notes if n not in domain_notes])[:20]
     unc_raw = raw.get("uncertainties") if isinstance(raw.get("uncertainties"), list) else []
     uncertainties = [_text(x, 500) for x in unc_raw if _text(x, 500)][:20]
     conf = raw.get("confidence")
@@ -619,7 +644,7 @@ class CareerStore:
         with self._lock:
             did = self._index.get("active_id")
             if not did:
-                return "<career_archive>\n当前未选择车手生涯档案。若车手询问跨赛季积分、生涯历史或赛车性能档案，请说明尚未创建/导入对应档案；不要编造。\n</career_archive>"
+                return "<career_archive>\n当前未选择车手生涯档案。若车手询问跨赛季积分、生涯历史或研发性能档案，请说明尚未创建/导入对应档案；不要编造。\n</career_archive>"
             try: c = self._load_career(did)
             except Exception as exc:
                 return f"<career_archive>\n车手生涯档案不可读（{type(exc).__name__}）。请告知无法读取档案，不要编造。\n</career_archive>"
@@ -634,7 +659,7 @@ class CareerStore:
                     lines.append(f"…另有 {len(seasons) - idx} 个更早赛季因长度限制未展开。")
                     break
                 lines.append(f"【{_text(s['label'],80)}】年份={s['year']} 系列={s['series']} 状态={s['status']}" + (f" 车队={s['team']}" if s.get("team") else "") + (f" 备注={_text(s['notes'],200)}" if s.get("notes") else ""))
-                for dt, dtitle in (("standings", "积分榜"), ("performance", "赛车性能")):
+                for dt, dtitle in (("standings", "积分榜"), ("performance", "研发性能")):
                     doc = s.get(dt)
                     if not doc:
                         lines.append(f"  {dtitle}：未录入。")
@@ -910,7 +935,7 @@ class CareerStore:
             self._notice_session = session_uid
             did = self._index.get("active_id")
             drv = next((p["name"] for p in self._index["profiles"] if p["id"] == did), "未选择车手")
-            self.notice = {"id": _uid("note"), "session_uid": session_uid, "session_type": session_type, "title": f"{label}已结束", "detail": f"车手：{drv} · 把积分榜 / 赛车性能截图收进生涯档案", "created_at": _now()}
+            self.notice = {"id": _uid("note"), "session_uid": session_uid, "session_type": session_type, "title": f"{label}已结束", "detail": f"车手：{drv} · 把积分榜 / 研发性能截图收进生涯档案", "created_at": _now()}
 
     def ack_notice(self) -> None:
         with self._lock:

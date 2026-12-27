@@ -105,6 +105,14 @@ LEGACY_SYSTEM_PROMPT_HASHES = {
     "6a470fe27e0f55b5e266fd7b82317c1807a244a70ada951666a24f1f716072ba",  # v1.1.3 hidden internal-rules interim default
 }
 
+# Exact SHA-256 of the untouched provisional v1.0.0 vision presets replaced by
+# the real-reference calibration (race/sprint standings matrix + R&D progress
+# history). Only exact built-in matches migrate; user-edited prompts stay.
+LEGACY_VISION_PROMPT_HASHES: dict[str, set[str]] = {
+    "prompt_standings": {"c15360e46fb7dcfd6e163f84aa05ae6f10335ed94fd99bf08140b02e2d90ef76"},
+    "prompt_performance": {"878002dc18a4dcf782cd860c1821d0910af7c12074a641c594055ef2e73b06e4"},
+}
+
 GEAR_CONFIG: dict[str, dict[str, Any]] = {
     "concise": {
         "label": "精简",
@@ -245,6 +253,7 @@ class Config:
         with _LOCK:
             data = copy.deepcopy(DEFAULTS)
             upgraded_prompt = False
+            upgraded_vision_prompt = False
             if self.path.exists():
                 try:
                     loaded = json.loads(self.path.read_text(encoding="utf-8"))
@@ -256,6 +265,11 @@ class Config:
                         if old_prompt and hashlib.sha256(old_prompt.encode("utf-8")).hexdigest() in LEGACY_SYSTEM_PROMPT_HASHES:
                             data["system_prompt"] = DEFAULT_SYSTEM_PROMPT
                             upgraded_prompt = True
+                        for key, legacy_hashes in LEGACY_VISION_PROMPT_HASHES.items():
+                            old_vision = str(loaded.get(key) or "")
+                            if old_vision and hashlib.sha256(old_vision.encode("utf-8")).hexdigest() in legacy_hashes:
+                                data[key] = PROMPT_DEFAULTS[key]
+                                upgraded_vision_prompt = True
                 except (OSError, ValueError) as exc:
                     # Never lose a config to a bad write; keep defaults and report.
                     LOG.warning("Ignored unreadable config %s: %s", self.path.name, exc)
@@ -265,9 +279,9 @@ class Config:
             self._data = data
             self._saved_data = copy.deepcopy(data)
             self._runtime_keys.clear()
-            if upgraded_prompt:
+            if upgraded_prompt or upgraded_vision_prompt:
                 # Preserve API keys and every other user setting; only replace
-                # an untouched legacy built-in prompt with the new default.
+                # untouched legacy built-in prompts with the new defaults.
                 self.save()
 
     def save(self) -> None:

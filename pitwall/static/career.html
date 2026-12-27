@@ -19,7 +19,7 @@
     + 荧光绿（已识别、进行中、健康状态） + 琥珀（不确定、警告、失败重试）。
   结构：顶栏（返回 / 当前车手 / 预置待校准 / 识图状态 / 页面设置 / 导出导入）
        → 左栏车手名册（切换、新建、编辑、删除）
-       → 工作区（车手档案卡 / 赛季时间线 / 赛季档案 / 三块文档：年度积分榜、赛车性能、分站成绩）。
+       → 工作区（车手档案卡 / 赛季时间线 / 赛季档案 / 三块文档：年度积分榜、研发性能、分站成绩）。
   所有动态文本由 career.js 以 textContent 写入；不使用 innerHTML。无外部 CDN / 字体 / 图片。
 -->
 <div class="ledger-app" id="ledgerApp">
@@ -42,7 +42,7 @@
     </div>
     <div class="ledger-chips" aria-label="生涯档案状态">
       <span class="lchip lchip--driver" id="hdDriverChip"><span class="lchip-k">当前车手</span><b id="hdDriverName">未选择车手</b></span>
-      <span class="lchip lchip--calib" title="三段识图提示词为通用预置版，建议用实际 F1 25 截图校准后再批量录入">预置识图 · 待截图校准</span>
+        <span class="lchip lchip--calib" title="年度积分榜与研发性能已按真实 F1 25 参考图校准；分站成绩明细仍为预置版，待真实分站截图校准">识图已校准 · 分站待校准</span>
       <span class="lchip lchip--vision" id="hdVisionChip" data-state="idle" title="视觉模型与识图服务状态"><i class="ldot" aria-hidden="true"></i><span id="hdVisionText">识图状态检测中</span></span>
     </div>
     <div class="ledger-top-actions">
@@ -181,8 +181,8 @@
       <!-- 02 提示词 -->
       <section class="dpanel" id="dpanel-prompts" role="tabpanel" aria-labelledby="dtabBtn-prompts" data-dpanel="prompts" hidden>
         <div class="dintro">
-          <h3>三段识图提示词 <small>预置版 · 待用实际 F1 25 截图校准</small></h3>
-          <p>分别控制年度积分榜、赛车性能、分站成绩三类截图的抄录口径。固定 JSON 输出协议由后端自动追加且不可覆盖；修改后逐段保存，立即对下一次识图生效。</p>
+          <h3>三段识图提示词 <small>积分榜 / 研发性能已按实拍校准 · 分站成绩待校准</small></h3>
+          <p>分别控制年度积分榜、研发性能、分站成绩三类截图的抄录口径。年度积分榜已按 R&amp;D 正赛/冲刺赛名次矩阵校准；研发性能已按 R&amp;D Progress History 折线图校准；分站成绩明细仍为预置口径。固定 JSON 输出协议由后端自动追加且不可覆盖；修改后逐段保存，立即对下一次识图生效。</p>
         </div>
 
         <div class="prompt-card" data-prompt-card="standings">
@@ -199,10 +199,10 @@
 
         <div class="prompt-card" data-prompt-card="performance">
           <div class="prompt-head">
-            <div><span class="eyebrow">CAR PERFORMANCE</span><h4>赛车性能 · 识图提示词</h4></div>
+        <div><span class="eyebrow">R&amp;D PERFORMANCE HISTORY</span><h4>研发性能 · 识图提示词</h4></div>
             <span class="prompt-badge" id="promptBadge-performance" data-state="saved">已保存</span>
           </div>
-          <textarea class="prompt-area" id="promptInput-performance" spellcheck="false" aria-label="赛车性能识图提示词"></textarea>
+          <textarea class="prompt-area" id="promptInput-performance" spellcheck="false" aria-label="研发性能识图提示词"></textarea>
           <div class="prompt-foot">
             <span><b id="promptCount-performance">0</b> 字符</span>
             <div class="prompt-actions"><button class="btn btn--ghost btn--sm" type="button" data-prompt-save="performance">保存本段</button></div>
@@ -222,7 +222,7 @@
         </div>
 
         <div class="prompt-reset-row">
-          <div><b>恢复全部默认识图提示词</b><small>调用后端重置接口，将三段提示词一起恢复为预置版并回填；未保存的提示词修改会被覆盖。</small></div>
+        <div><b>恢复全部默认识图提示词</b><small>调用后端重置接口，将三段提示词一起恢复为当前内置默认版（积分榜/研发性能为实拍校准版）并回填；未保存的提示词修改会被覆盖。</small></div>
           <button class="btn btn--danger" id="resetVisionPromptsBtn" type="button">恢复全部默认</button>
         </div>
       </section>
@@ -318,7 +318,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 20h18.4L12 4Z"/><path d="M12 10v4.5M12 17.2v.3"/></svg>
           <div>
             <b>建议使用支持图像识别的多模态 API，否则识图不可用；实时语音仍可用。</b>
-            <span>PNG/JPG/WebP，一次最多 20 张；截图将发送到你配置的视觉 API，会消耗额度。</span>
+            <span>PNG/JPG/WebP，一次最多 20 张；截图将发送到你配置的视觉 API，会消耗额度。积分榜截图可上下滚动：同一赛季的正赛表、冲刺赛表及滚动重叠半张请放在同一轮多选上传，程序按相同表 key 合并去重；分次重新识别会整体替换该赛季积分榜。</span>
           </div>
         </div>
 
@@ -350,7 +350,7 @@
           </div>
           <span class="prompt-badge" id="visionPromptBadge" data-state="saved">已保存</span>
         </div>
-        <p class="prompt-note">预置版 · 待用实际 F1 25 截图校准。固定 JSON 输出协议由后端自动追加且不可覆盖；此处只编辑内容提示词。</p>
+        <p class="prompt-note" id="visionPromptNote">年度积分榜与研发性能提示词已按真实参考图校准；分站成绩仍为预置版待校准。固定 JSON 输出协议由后端自动追加且不可覆盖；此处只编辑内容提示词。</p>
         <textarea class="prompt-area prompt-area--modal" id="visionPromptInput" spellcheck="false" aria-label="当前类型的识图提示词"></textarea>
         <div class="prompt-foot">
           <span><b id="visionPromptCount">0</b> 字符 · 修改后点击“保存提示词”</span>

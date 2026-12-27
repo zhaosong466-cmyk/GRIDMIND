@@ -79,3 +79,30 @@ def test_legacy_default_prompt_is_upgraded_without_touching_key(tmp_path: Path, 
     assert upgraded.get("system_prompt") == cfgmod.DEFAULT_SYSTEM_PROMPT
     assert upgraded.get("llm_api_key") == "sk-keep-test" and upgraded.get("gear") == "detailed"
     assert Config(path).get("system_prompt") == cfgmod.DEFAULT_SYSTEM_PROMPT
+
+
+def test_legacy_vision_prompts_migrate_only_exact_defaults_and_keep_edits(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "config.json"
+    old_standings = "old provisional standings prompt"
+    old_performance = "old provisional performance prompt"
+    custom_race = "my custom race sheet prompt"
+    path.write_text(json.dumps({
+        "prompt_standings": old_standings, "prompt_performance": old_performance,
+        "prompt_race_result": custom_race, "llm_api_key": "sk-migrate-test", "thinking_mode": "low",
+    }), encoding="utf-8")
+    monkeypatch.setattr(cfgmod, "LEGACY_VISION_PROMPT_HASHES", {
+        "prompt_standings": {hashlib.sha256(old_standings.encode()).hexdigest()},
+        "prompt_performance": {hashlib.sha256(old_performance.encode()).hexdigest()},
+    })
+    upgraded = Config(path)
+    assert upgraded.get("prompt_standings") == cfgmod.PROMPT_DEFAULTS["prompt_standings"]
+    assert upgraded.get("prompt_performance") == cfgmod.PROMPT_DEFAULTS["prompt_performance"]
+    assert upgraded.get("prompt_race_result") == custom_race  # user-edited prompt never overwritten
+    assert upgraded.get("llm_api_key") == "sk-migrate-test" and upgraded.get("thinking_mode") == "low"
+    disk = json.loads(path.read_text(encoding="utf-8"))
+    assert disk["prompt_standings"] == cfgmod.PROMPT_DEFAULTS["prompt_standings"]
+    assert disk["prompt_race_result"] == custom_race and disk["llm_api_key"] == "sk-migrate-test"
+    # Customised standings prompt is not replaced when it no longer matches a known legacy hash.
+    custom_standings = "my edited standings prompt"
+    path.write_text(json.dumps({"prompt_standings": custom_standings}), encoding="utf-8")
+    assert Config(path).get("prompt_standings") == custom_standings

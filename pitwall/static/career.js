@@ -4,9 +4,9 @@
   const $ = (id) => document.getElementById(id);
   const E = {};
   const DOCMETA = {
-    standings: {title:'年度积分榜', sub:'车手榜与车队榜 · 赛季主档案', prompt:'prompt_standings', eyebrow:'CHAMPIONSHIP STANDINGS'},
-    performance: {title:'赛车性能', sub:'赛车 / 车队性能页面 · 只录入画面实际显示的信息', prompt:'prompt_performance', eyebrow:'CAR PERFORMANCE'},
-    race_result: {title:'分站成绩', sub:'每站比赛成绩 · 可逐站补充', prompt:'prompt_race_result', eyebrow:'RACE RESULT'},
+    standings: {title:'年度积分榜', sub:'R&D · 正赛/冲刺赛名次矩阵 · TOT为正赛+冲刺赛合计积分', prompt:'prompt_standings', eyebrow:'R&D CHAMPIONSHIP STANDINGS', note:'已按真实参考图校准：识别 R&D → STANDINGS 名次矩阵；正赛/冲刺赛表格分开显示，TOT 都是两项合计，不可重复相加。滚动页请把上/下半段一起多选上传。'},
+    performance: {title:'研发性能', sub:'R&D · Performance · Progress History 折线 · 横轴为生涯累计场次', prompt:'prompt_performance', eyebrow:'R&D PERFORMANCE HISTORY', note:'已按真实参考图校准：仅转录 Progress History 的图例、可见相对走势、横轴生涯比赛场次与底部名次原文；无逐点标签，不捏造精确评分。'},
+    race_result: {title:'分站成绩', sub:'每站比赛成绩 · 预置口径待实际分站截图校准', prompt:'prompt_race_result', eyebrow:'RACE RESULT', note:'预置版：尚待真实分站成绩页面截图校准；可先使用并人工核对每列字段。'},
   };
   let ST = null, selectedSeason = null, editing = null, busy = false;
   let vision = {open:false, docType:null, seasonId:null, roundId:null, files:[], jobId:null, poll:null, targetName:''};
@@ -102,7 +102,7 @@
     if (!ST.career) {
       const wrap = el('div', 'ws-inner'); const card = el('div', 'empty-card empty-hero');
       card.appendChild(el('span', 'eyebrow', 'NO DRIVER SELECTED')); card.appendChild(el('h2', null, '建立第一位车手的生涯档案'));
-      card.appendChild(el('p', null, '每个车手拥有完全独立的一份长期记忆文件，包含多个赛季的积分榜、赛车性能和分站成绩。切换车手时 AI 只读取对应历史；实时遥测与语音对话不受影响。'));
+      card.appendChild(el('p', null, '每个车手拥有完全独立的一份长期记忆文件，包含多个赛季的积分榜、研发性能和分站成绩。切换车手时 AI 只读取对应历史；实时遥测与语音对话不受影响。'));
       const acts = el('div', 'empty-actions'); acts.appendChild(btn('新建车手档案','btn--orange btn--lg', () => openDriverForm(null))); card.appendChild(acts); wrap.appendChild(card); ws.appendChild(wrap); return;
     }
     const c = ST.career; const wrap = el('div', 'ws-inner'); ws.appendChild(wrap);
@@ -122,7 +122,7 @@
     const sec = el('section', 'season-section'); const sh = el('div', 'section-bar');
     const st = el('div', 'section-title'); st.appendChild(el('span', 'eyebrow', 'SEASON ARCHIVE')); st.appendChild(el('h3', null, '赛季档案')); sh.appendChild(st);
     const shacts = el('div', 'sh-actions'); shacts.appendChild(btn('＋ 新增赛季','btn--paper btn--sm', () => openSeasonForm(null))); sh.appendChild(shacts); sec.appendChild(sh); wrap.appendChild(sec);
-    if (!c.seasons.length) { const empty = el('div','empty-card'); empty.appendChild(el('h3',null,'尚未添加赛季')); empty.appendChild(el('p',null,'先建立 2025 或其他历史赛季，再上传积分榜、赛车性能或分站成绩截图。')); const a=el('div','empty-actions'); a.appendChild(btn('添加首个赛季','btn--orange',()=>openSeasonForm(null))); empty.appendChild(a); sec.appendChild(empty); return; }
+    if (!c.seasons.length) { const empty = el('div','empty-card'); empty.appendChild(el('h3',null,'尚未添加赛季')); empty.appendChild(el('p',null,'先建立 2025 或其他历史赛季，再上传积分榜、研发性能或分站成绩截图。')); const a=el('div','empty-actions'); a.appendChild(btn('添加首个赛季','btn--orange',()=>openSeasonForm(null))); empty.appendChild(a); sec.appendChild(empty); return; }
     const tabs = el('div', 'season-tabs'); tabs.setAttribute('role','tablist');
     c.seasons.slice().reverse().forEach(s => { const t=el('button','season-tab'+(s.id===selectedSeason?' is-active':'')); t.type='button'; t.setAttribute('role','tab'); t.setAttribute('aria-selected', s.id===selectedSeason?'true':'false'); t.appendChild(el('span','st-year',s.year||'—')); t.appendChild(el('span','st-main',s.label)); const stat=el('span','status-pill',s.status==='active'?'进行中':s.status==='completed'?'已完成':'历史'); t.appendChild(stat); t.addEventListener('click',()=>{ selectedSeason=s.id; editing=null; renderWorkspace(); }); tabs.appendChild(t); });
     sec.appendChild(tabs);
@@ -169,15 +169,23 @@
       if (ti) box.appendChild(el('div', 'doc-brief', ''));
       const card = el('div', 'ledger-doc'); card.style.padding='12px 14px'; card.style.marginBottom='12px'; card.style.background='rgba(255,255,255,.025)';
       card.appendChild(el('h5', 'doc-title', t.title));
-      const wrap = el('div', 'doc-table-wrap'); wrap.style.marginTop='8px'; const tb = el('table', 'ld-table'); tb.style.width='100%';
+      const wrap = el('div', 'doc-table-wrap'); wrap.style.marginTop='8px'; const tb = el('table', 'ld-table-el'); tb.style.width='100%';
       const thead = el('thead'); const hr = el('tr'); t.columns.forEach(c => hr.appendChild(el('th', null, c.label))); thead.appendChild(hr); tb.appendChild(thead);
       const tbody = el('tbody'); t.rows.forEach(row => { const tr=el('tr'); t.columns.forEach(c => { const v=row[c.key]; tr.appendChild(el('td', v===null||v===undefined?'is-null':'', v===null||v===undefined?'—':String(v))); }); tbody.appendChild(tr); }); tb.appendChild(tbody); wrap.appendChild(tb); card.appendChild(wrap); box.appendChild(card);
     });
     return box;
   }
+  function roundColumns(prefix, count) {
+    const codes=['AUS','CHN','JPN','BHR','SAU','MIA','MCO','ESP','CAN','AUT','AUT','GBR','BEL','HUN','NLD','ITA','AZE','SGP','USA','MEX','BRA','VGS','QAT','UAE'];
+    return Array.from({length:count},(_,i)=>({key:prefix+String(i+1).padStart(2,'0'),label:codes[i]||('R'+(i+1))}));
+  }
   function templateDoc(dt) {
-    if (dt==='standings') return {document_type:dt,title:'年度积分榜',period:'',tables:[{key:'drivers_standings',title:'车手积分榜',columns:[{key:'rank',label:'名次'},{key:'driver',label:'车手'},{key:'team',label:'车队'},{key:'points',label:'积分'}],rows:[{rank:1,driver:'',team:'',points:0}]}],notes:[],confidence:null,uncertainties:[]};
-    if (dt==='performance') return {document_type:dt,title:'赛车性能',period:'',tables:[{key:'car_performance',title:'赛车性能',columns:[{key:'rank',label:'排名'},{key:'team',label:'车队'},{key:'rating',label:'评价'}],rows:[{rank:1,team:'',rating:''}]}],notes:[],confidence:null,uncertainties:[]};
+    if (dt==='standings') {
+      const cols=[{key:'driver',label:'车手'},{key:'team',label:'车队'},...roundColumns('r',24),{key:'total_points',label:'TOT'}];
+      const row=Object.fromEntries(cols.map(c=>[c.key,c.key==='driver'||c.key==='team'?'':null])); row.total_points=0;
+      return {document_type:dt,title:'Standings',period:'',tables:[{key:'race_standings',title:'Season N · 正赛名次矩阵',columns:cols,rows:[row]}],notes:[],confidence:null,uncertainties:[]};
+    }
+    if (dt==='performance') return {document_type:dt,title:'R&D · PERFORMANCE · Progress History',period:'',tables:[{key:'rnd_progress_teams',title:'R&D Performance · 车队图例与相对走势',columns:[{key:'legend_order',label:'图例顺序'},{key:'team',label:'车队'},{key:'line_color',label:'曲线颜色'},{key:'trend',label:'可见相对走势'}],rows:[{legend_order:1,team:'',line_color:'',trend:''}]},{key:'rnd_progress_axis',title:'R&D Performance · 横轴刻度与底部名次',columns:[{key:'tick',label:'生涯比赛场次'},{key:'bottom_result',label:'底部名次原文'}],rows:[{tick:1,bottom_result:null}]}],notes:[],confidence:null,uncertainties:[]};
     return {document_type:dt,title:'正赛成绩',period:'',tables:[{key:'race_result',title:'正赛成绩',columns:[{key:'finish_position',label:'名次'},{key:'driver',label:'车手'},{key:'team',label:'车队'},{key:'points',label:'积分'}],rows:[{finish_position:1,driver:'',team:'',points:0}]}],notes:[],confidence:null,uncertainties:[]};
   }
   function propField(label, value, onInput, multiline, placeholder) {
@@ -252,9 +260,9 @@
     });
   }
   async function deleteDriver(){ const c=ST.career; if(!c)return; openConfirm({title:'删除车手档案？',text:'将永久删除「'+c.profile.display_name+'」的全部 '+c.seasons.length+' 个赛季、截图证据与长期记忆，无法恢复。建议先导出该车手备份。',danger:true,okText:'确认删除',onOk:async()=>{ const r=await post('/api/career/driver/delete',{driver_id:c.driver_id}); ST = Object.assign({}, ST, r.state); selectedSeason=null; editing=null; await refresh(r.state); toast(r.message||'已删除'); }}); }
-  async function deleteSeason(s){ openConfirm({title:'删除赛季？',text:'将删除「'+s.label+'」的积分榜、赛车性能、分站及证据引用，无法恢复。可先导出单赛季备份。',danger:true,okText:'删除赛季',onOk:async()=>{ const r=await post('/api/career/season/delete',{season_id:s.id}); ST = Object.assign({}, ST, r.state); selectedSeason=null; editing=null; render(); toast(r.message||'已删除'); }}); }
+  async function deleteSeason(s){ openConfirm({title:'删除赛季？',text:'将删除「'+s.label+'」的积分榜、研发性能、分站及证据引用，无法恢复。可先导出单赛季备份。',danger:true,okText:'删除赛季',onOk:async()=>{ const r=await post('/api/career/season/delete',{season_id:s.id}); ST = Object.assign({}, ST, r.state); selectedSeason=null; editing=null; render(); toast(r.message||'已删除'); }}); }
   async function deleteRound(r){ const s=currentSeason(); if(!s)return; openConfirm({title:'删除分站？',text:'将删除 '+r.name+' 的分站成绩与相关证据引用，无法恢复。',danger:true,okText:'删除分站',onOk:async()=>{ const res=await post('/api/career/round/delete',{season_id:s.id,round_id:r.id}); ST = Object.assign({}, ST, res.state); selectedSeason=s.id; editing=null; render(); toast(res.message||'已删除'); }}); }
-  async function clearDoc(seasonId,dt,rid){ openConfirm({title:'清除这份档案？',text:'将清除该'+(dt==='standings'?'年度积分榜':dt==='performance'?'赛车性能':'分站成绩')+'内容并立即对下一次 AI 对话生效；截图证据仍保留直到删除。',danger:true,okText:'确认清除',onOk:async()=>{ const b={season_id:seasonId,doc_type:dt}; if(rid)b.round_id=rid; const r=await post('/api/career/document/clear',b); ST = Object.assign({}, ST, r.state); selectedSeason=seasonId; editing=null; render(); toast(r.message||'已清除'); }}); }
+  async function clearDoc(seasonId,dt,rid){ openConfirm({title:'清除这份档案？',text:'将清除该'+(dt==='standings'?'年度积分榜':dt==='performance'?'研发性能':'分站成绩')+'内容并立即对下一次 AI 对话生效；截图证据仍保留直到删除。',danger:true,okText:'确认清除',onOk:async()=>{ const b={season_id:seasonId,doc_type:dt}; if(rid)b.round_id=rid; const r=await post('/api/career/document/clear',b); ST = Object.assign({}, ST, r.state); selectedSeason=seasonId; editing=null; render(); toast(r.message||'已清除'); }}); }
 
   // ------------------------------------------------------------ vision
   function promptKey(dt){ return DOCMETA[dt].prompt; }
@@ -262,9 +270,9 @@
     if(!vision.open) return; const ready=ST.vision && ST.vision.ready;
     $('visionStateBox').dataset.state = ready?'ready':'idle'; $('visionStateText').textContent = ready ? ('识图已就绪 · 独立对话 · 模型 ' + ST.vision.model + '（与实时语音互不混用）') : '尚未配置可用模型：请先在页面设置填写 API 与视觉模型；截图已选文件会保留。';
     const key=promptKey(vision.docType); const ta=$('visionPromptInput'); if(document.activeElement!==ta) ta.value=(ST.settings&&ST.settings[key])||''; $('visionPromptCount').textContent=String(ta.value.length);
-    $('visionPromptType').textContent=DOCMETA[vision.docType].title; $('visionTitle').textContent='添加截图并识别'; $('visionSubtitle').textContent=DOCMETA[vision.docType].title+(vision.targetName?' · '+vision.targetName:'')+' · 最多20张/次'; renderVisionFiles();
+    $('visionPromptType').textContent=DOCMETA[vision.docType].title; $('visionTitle').textContent='添加截图并识别'; $('visionSubtitle').textContent=DOCMETA[vision.docType].title+(vision.targetName?' · '+vision.targetName:'')+' · 最多20张/次'; const pn=$('visionPromptNote'); if(pn) pn.textContent=DOCMETA[vision.docType].note+' 固定 JSON 输出协议由后端自动追加且不可覆盖；此处只编辑内容提示词。'; renderVisionFiles();
     const running=!!(vision.job && vision.job.status==='running'||vision.job&&vision.job.status==='queued'); $('visionSubmitBtn').disabled=!vision.files.length||running; $('visionSubmitBtn').textContent=running?'识别中…':(vision.job&&vision.job.status==='error'?'重试识别':'开始识别');
-    if(vision.job){ const j=vision.job; const state=j.status==='done'?'done':j.status==='error'?'error':'running'; $('visionJobBox').dataset.state=state; $('visionJobTitle').textContent=j.status==='done'?'识别完成并已写入档案':j.status==='error'?'识别失败 · 旧档案未被覆盖':'识图进行中 · 独立视觉对话'; $('visionJobDetail').textContent=j.message||j.error||''; } else { $('visionJobBox').dataset.state='idle'; $('visionJobTitle').textContent='等待添加截图'; $('visionJobDetail').textContent='选择截图后点击「开始识别」；图片将发送至你配置的 API 并消耗额度。'; }
+    if(vision.job){ const j=vision.job; const state=j.status==='done'?'done':j.status==='error'?'error':'running'; $('visionJobBox').dataset.state=state; $('visionJobTitle').textContent=j.status==='done'?'识别完成并已写入档案':j.status==='error'?'识别失败 · 旧档案未被覆盖':'识图进行中 · 独立视觉对话'; $('visionJobDetail').textContent=j.message||j.error||''; } else { $('visionJobBox').dataset.state='idle'; $('visionJobTitle').textContent='等待添加截图'; $('visionJobDetail').textContent='选择截图后点击「开始识别」；同一赛季的积分榜滚动上/下半段、正赛/冲刺赛分类请在这一轮一起多选，程序会合并；图片会发送给已配置的视觉 API 并消耗额度。'; }
   }
   function fmtSize(n){ return n>1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB'; }
   function renderVisionFiles(){

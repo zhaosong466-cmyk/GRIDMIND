@@ -94,7 +94,7 @@ def test_career_crud_versions_and_shared_context(tmp_path: Path) -> None:
     # Per-driver isolation.
     store.select_driver(a["driver_id"])
     ctx_a = store.career_context()
-    assert "车手 Alpha" in ctx_a and "125" in ctx_a and "2024 F2" in ctx_a and "澳大利亚大奖赛" in ctx_a and "赛车性能" in ctx_a and "S" in ctx_a
+    assert "车手 Alpha" in ctx_a and "125" in ctx_a and "2024 F2" in ctx_a and "澳大利亚大奖赛" in ctx_a and "研发性能" in ctx_a and "S" in ctx_a
     store.select_driver(b["driver_id"])
     ctx_b = store.career_context()
     assert "车手 Beta" in ctx_b and "车手 Alpha" not in ctx_b and "125" not in ctx_b and "暂无历史赛季" in ctx_b
