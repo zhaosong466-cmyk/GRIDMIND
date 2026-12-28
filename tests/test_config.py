@@ -106,3 +106,42 @@ def test_legacy_vision_prompts_migrate_only_exact_defaults_and_keep_edits(tmp_pa
     custom_standings = "my edited standings prompt"
     path.write_text(json.dumps({"prompt_standings": custom_standings}), encoding="utf-8")
     assert Config(path).get("prompt_standings") == custom_standings
+
+
+def test_existing_instance_probe_only_accepts_gridmind_http_api(monkeypatch) -> None:
+    from pitwall import main as main_mod
+
+    class FakeResponse:
+        def __init__(self, status, payload):
+            self.status = status
+            self._body = payload
+        def read(self, n=-1):
+            return self._body
+
+    class FakeConn:
+        reply = (200, b'{"app":{"name":"GRIDMIND"}}')
+        raise_error = False
+        calls = []
+        def __init__(self, host, port, timeout=None):
+            self.calls.append((host, port, timeout))
+        def request(self, method, path, headers=None):
+            self.calls.append((method, path))
+        def getresponse(self):
+            if self.raise_error:
+                raise OSError("refused")
+            return FakeResponse(*self.reply)
+        def close(self):
+            pass
+
+    FakeConn.raise_error = False
+    FakeConn.reply = (200, b'{"app":{"name":"GRIDMIND"}}')
+    monkeypatch.setattr(main_mod.http.client, "HTTPConnection", FakeConn)
+    assert main_mod._existing_gridmind_url("127.0.0.1", 8765) == "http://127.0.0.1:8765/"
+    assert main_mod._existing_gridmind_url("0.0.0.0", 8765) == "http://127.0.0.1:8765/"
+    assert main_mod._existing_gridmind_url("127.0.0.1", 0) is None
+    FakeConn.reply = (200, b'{"app":{"name":"OTHER_APP"}}')
+    assert main_mod._existing_gridmind_url("127.0.0.1", 8765) is None
+    FakeConn.reply = (502, b"bad gateway")
+    assert main_mod._existing_gridmind_url("127.0.0.1", 8765) is None
+    FakeConn.raise_error = True
+    assert main_mod._existing_gridmind_url("127.0.0.1", 8765) is None
