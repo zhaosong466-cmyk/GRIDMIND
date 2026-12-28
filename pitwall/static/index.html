@@ -676,6 +676,11 @@
                   <label class="field-label" for="f_tts_volume"><span>播报音量</span><output class="range-out" id="tts_volume_out" for="f_tts_volume">90%</output></label>
                   <input class="range" id="f_tts_volume" name="tts_volume" type="range" data-field="tts_volume" data-kind="range" data-format="pct" min="0" max="1" step="0.01" value="0.9">
                 </div>
+                <div class="field field--full">
+                  <label class="field-label" for="f_music_duck_amount"><span>工程师播报时压低音乐</span><output class="range-out" id="music_duck_amount_out" for="f_music_duck_amount">65%</output></label>
+                  <input class="range" id="f_music_duck_amount" name="music_duck_amount" type="range" data-field="music_duck_amount" data-kind="range" data-format="pct" min="0" max="1" step="0.05" value="0.65">
+                  <span class="field-hint">按此比例降低外部音乐/播放器的音量，不暂停播放：65% 表示压低到原音量的 35%；0% 不压低，100% 等于静音。播报结束、被 PTT 打断或取消播报后自动恢复原音量；不影响 F1 游戏本音。</span>
+                </div>
               </div>
               <div class="test-bar">
                 <button class="btn btn--test" id="testTtsBtn" type="button">试听语音合成</button>

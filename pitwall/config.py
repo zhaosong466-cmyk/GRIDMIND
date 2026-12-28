@@ -79,6 +79,7 @@ DEFAULTS: dict[str, Any] = {
     "tts_enabled": True,
     "radio_chime_enabled": True,
     "pause_music_on_mic": True,
+    "music_duck_amount": 0.65,
     "radio_chime_volume": 0.72,
     "telemetry_online_cue_enabled": True,
     "asr_model": str(WHISPER_DIR),
@@ -193,7 +194,7 @@ def _coerce(key: str, value: Any) -> Any:
             return max(0.6, min(1.8, float(value)))
         except (TypeError, ValueError):
             return default
-    if key in {"tts_volume", "radio_chime_volume"}:
+    if key in {"tts_volume", "radio_chime_volume", "music_duck_amount"}:
         try:
             return max(0.0, min(1.0, float(value)))
         except (TypeError, ValueError):

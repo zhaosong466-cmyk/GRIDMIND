@@ -31,7 +31,7 @@ import numpy as np
 from ..config import AUDIO_CACHE_DIR, Config, normalize_key_name
 from ..gamepad import gamepad_button_label, normalize_gamepad_button, telemetry_button_pressed
 from . import chime, online_chime
-from .music_ducker import SystemMusicController
+from .music_ducker import SpeechMusicDucker, SystemMusicController
 
 try:  # Keep the module importable for headless unit tests.
     import sounddevice as sd
@@ -150,6 +150,11 @@ class AudioEngine:
         self._telemetry_gamepad_pressed = False
         self._telemetry_gamepad_seen_at: float | None = None
         self._music_ducker = SystemMusicController()
+        self._speech_ducker = SpeechMusicDucker()
+        self._speech_duck_lock = threading.RLock()
+        self._speech_duck_active = False
+        self._speech_restore_timer: threading.Timer | None = None
+        self._speech_restore_generation = 0
         self._ptt_collecting = False
         self._ptt_buffer = bytearray()
         self._ptt_record_after = 0.0
@@ -188,6 +193,8 @@ class AudioEngine:
         self._start_hotkeys()
         if self.config.get("pause_music_on_mic", True):
             self._music_ducker.start()
+        if self._speech_duck_factor() < 1.0:
+            self._speech_ducker.start()
         if self.config.get("mic_mode") == "always_on":
             self._open_input_stream("always_on")
         self._engine_state = "ready"
@@ -200,6 +207,7 @@ class AudioEngine:
         with self._stream_lock:
             self._stop_input_stream()
         self._music_ducker.close()
+        self._speech_ducker.close()
         self._cancel_seq += 1
         self._cue_seq += 1
         try:
@@ -657,6 +665,55 @@ class AudioEngine:
             pass
 
     # --------------------------------------------------------------- playback
+    def _speech_duck_factor(self) -> float:
+        try:
+            amount = float(self.config.get("music_duck_amount", 0.65))
+        except (TypeError, ValueError):
+            amount = 0.65
+        return round(max(0.0, min(1.0, 1.0 - amount)), 4)
+
+    def _speech_audio_started(self) -> None:
+        self._tts_active = True
+        with self._speech_duck_lock:
+            self._speech_restore_generation += 1
+            timer, self._speech_restore_timer = self._speech_restore_timer, None
+            if timer is not None:
+                timer.cancel()
+            if self._closing:
+                return
+            factor = self._speech_duck_factor()
+            if factor >= 0.999:
+                return
+            should_duck = not self._speech_duck_active
+            if should_duck:
+                self._speech_duck_active = True
+        if should_duck:
+            self._speech_ducker.duck(factor)
+
+    def _speech_audio_finished(self) -> None:
+        self._tts_active = False
+        with self._speech_duck_lock:
+            if self._closing or not self._speech_duck_active:
+                return
+            self._speech_restore_generation += 1
+            generation = self._speech_restore_generation
+            timer, self._speech_restore_timer = self._speech_restore_timer, None
+            if timer is not None:
+                timer.cancel()
+            timer = threading.Timer(0.45, self._restore_speech_duck_if_idle, args=(generation,))
+            timer.daemon = True
+            timer.name = "gm-music-restore"
+            self._speech_restore_timer = timer
+            timer.start()
+
+    def _restore_speech_duck_if_idle(self, generation: int) -> None:
+        with self._speech_duck_lock:
+            if generation != self._speech_restore_generation or self._tts_active or self._closing or not self._speech_duck_active:
+                return
+            self._speech_duck_active = False
+            self._speech_restore_timer = None
+        self._speech_ducker.restore()
+
     def _interrupt_tts_for_ptt(self) -> None:
         self._cancel_seq += 1
         # Reflect the interruption to the UI immediately; the worker may still
@@ -849,7 +906,7 @@ class AudioEngine:
                     if not clip or seq != self._cancel_seq:
                         continue
                     pcm, sr = clip
-                    self._tts_active = True
+                    self._speech_audio_started()
                     self._current_kind = "ack"
                     try:
                         self._play_pcm(
@@ -858,7 +915,7 @@ class AudioEngine:
                             gain=max(0.0, min(1.0, float(self.config.get("tts_volume") or 0.9))),
                         )
                     finally:
-                        self._tts_active = False
+                        self._speech_audio_finished()
                     self._current_kind = None
                 elif kind == "tts":
                     epoch = int(token or 0)
@@ -875,7 +932,7 @@ class AudioEngine:
                         continue
                     pcm, sr = _wav_to_float_mono(wav_bytes)
                     self._current_wav = (pcm, sr)
-                    self._tts_active = True
+                    self._speech_audio_started()
                     self._current_kind = "tts"
                     try:
                         self._play_pcm(
@@ -884,7 +941,7 @@ class AudioEngine:
                             gain=max(0.0, min(1.0, float(self.config.get("tts_volume") or 0.9))),
                         )
                     finally:
-                        self._tts_active = False
+                        self._speech_audio_finished()
                         self._current_wav = None
                     self._current_kind = None
                 elif kind == "tts_preview":
@@ -901,7 +958,7 @@ class AudioEngine:
                     if seq != self._cancel_seq:
                         continue
                     pcm, sr = _wav_to_float_mono(wav_bytes)
-                    self._tts_active = True
+                    self._speech_audio_started()
                     self._current_kind = "tts_preview"
                     try:
                         self._play_pcm(
@@ -910,7 +967,7 @@ class AudioEngine:
                             gain=max(0.0, min(1.0, float(self.config.get("tts_volume") or 0.9))),
                         )
                     finally:
-                        self._tts_active = False
+                        self._speech_audio_finished()
                     self._current_kind = None
                 elif kind == "clip_pcm":
                     # Pre-rendered radio clip audio: works even without TTS model available.
@@ -918,7 +975,7 @@ class AudioEngine:
                     pcm, sr = _wav_to_float_mono(bytes(payload))
                     if seq != self._cancel_seq or self._closing or self._ptt_active:
                         continue
-                    self._tts_active = True
+                    self._speech_audio_started()
                     self._current_kind = "clip_pcm"
                     try:
                         self._play_pcm(
@@ -927,7 +984,7 @@ class AudioEngine:
                             gain=max(0.0, min(1.0, float(self.config.get("tts_volume") or 0.9))),
                         )
                     finally:
-                        self._tts_active = False
+                        self._speech_audio_finished()
                     self._current_kind = None
             except Exception as exc:  # noqa: BLE001
                 self._tts_active = False
@@ -1195,6 +1252,32 @@ class AudioEngine:
                     self._music_ducker.pause_for_mic()
             else:
                 self._music_ducker.resume_for_mic()
+        if "music_duck_amount" in changed:
+            factor = self._speech_duck_factor()
+            if factor >= 0.999:
+                with self._speech_duck_lock:
+                    self._speech_restore_generation += 1
+                    timer, self._speech_restore_timer = self._speech_restore_timer, None
+                    if timer is not None:
+                        timer.cancel()
+                    self._speech_duck_active = False
+                self._speech_ducker.restore()
+            else:
+                self._speech_ducker.start()
+                with self._speech_duck_lock:
+                    was_active = self._speech_duck_active
+                    if was_active and self._tts_active:
+                        self._speech_restore_generation += 1
+                        timer, self._speech_restore_timer = self._speech_restore_timer, None
+                        if timer is not None:
+                            timer.cancel()
+                    should_start = not was_active and self._tts_active
+                    if should_start:
+                        self._speech_duck_active = True
+                if was_active:
+                    self._speech_ducker.update_level(factor)
+                elif should_start:
+                    self._speech_ducker.duck(factor)
         if input_changed or mode_changed:
             # Release any stale hold state before changing capture mode/device.
             self._ptt_active = False
@@ -1257,5 +1340,10 @@ class AudioEngine:
             "music_ducking": {
                 "enabled": bool(self.config.get("pause_music_on_mic", True)),
                 **self._music_ducker.status(),
+            },
+            "speech_music_ducking": {
+                "amount": round(1.0 - self._speech_duck_factor(), 3),
+                "level_factor": self._speech_duck_factor(),
+                **self._speech_ducker.status(),
             },
         }
