@@ -161,7 +161,7 @@ def test_snapshot_normalizes_telemetry_and_restrictions() -> None:
 def test_session_reset_drops_old_race() -> None:
     state = RaceState()
     feed(state, full_packets(), 1000.0)
-    p2 = wrap(1, session_data(m_sessionType=13), uid=UID + 1)
+    p2 = wrap(1, session_data(m_sessionType=18), uid=UID + 1)
     state.apply(p2, 1100.0)
     snap = state.snapshot(1100.1)
     assert snap["session"]["type"] == "计时赛"
