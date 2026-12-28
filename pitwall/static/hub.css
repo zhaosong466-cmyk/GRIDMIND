@@ -461,3 +461,56 @@ body.hud .hub-toast-stack { top: auto; bottom: 14px; }
   .hub-asset-card, .hub-asset-card--audio { grid-column: span 1; }
   .hub-assets-foot { flex-direction: column; align-items: stretch; }
 }
+
+/* ── 手动暂停 AI（顶栏 + HUD 共用） ───────────────────────────────────── */
+.btn.ai-pause-btn,
+.hud-btn.ai-pause-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-color: rgba(255, 90, 31, 0.55);
+  background: rgba(255, 90, 31, 0.12);
+  color: #ffd9c7;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+.btn.ai-pause-btn:hover,
+.hud-btn.ai-pause-btn:hover {
+  border-color: var(--orange);
+  background: rgba(255, 90, 31, 0.24);
+  color: var(--paper, #f2ede2);
+}
+.ai-pause-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--orange, #ff5a1f);
+  box-shadow: 0 0 0 2px rgba(255, 90, 31, 0.2);
+}
+.btn.ai-pause-btn.is-paused,
+.hud-btn.ai-pause-btn.is-paused {
+  border-color: var(--orange, #ff5a1f);
+  background: var(--orange, #ff5a1f);
+  color: #141819;
+  box-shadow: 0 0 0 2px rgba(255, 90, 31, 0.22);
+}
+.btn.ai-pause-btn.is-paused:hover,
+.hud-btn.ai-pause-btn.is-paused:hover {
+  background: #ff7a47;
+  border-color: #ff7a47;
+  color: #141819;
+}
+.ai-pause-btn.is-paused .ai-pause-dot {
+  background: #141819;
+  box-shadow: none;
+  border-radius: 1px;
+  animation: aiPausePulse 1.8s ease-in-out infinite;
+}
+.ai-pause-btn:disabled { opacity: 0.65; cursor: wait; }
+@keyframes aiPausePulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .ai-pause-btn.is-paused .ai-pause-dot { animation: none; }
+}

@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 import re
 import time
 import uuid
 from collections import deque
 from typing import Any, Awaitable, Callable
+
+LOG = logging.getLogger("gridmind")
 
 from . import __version__
 from .ai.client import (
@@ -229,6 +232,10 @@ class EngineerService:
         self._udp_info.update(info)
 
     # --------------------------------------------------------------- settings
+    def ai_paused(self) -> bool:
+        """True while the manual global AI/API pause switch is engaged."""
+        return bool(self.config.get("ai_paused"))
+
     def api_ready(self) -> bool:
         if self.mock:
             return True
@@ -254,6 +261,8 @@ class EngineerService:
             return None, f"设置保存失败：{exc}"
         if not changed:
             return self.config.public(include_devices=True, devices=self._devices()), None
+        if "ai_paused" in changed:
+            await self._apply_ai_pause_changed(bool(changed["ai_paused"]))
         if any(k.startswith("llm_") for k in changed):
             self._last_error = None
         if "dialogue_style" in changed:
@@ -282,6 +291,38 @@ class EngineerService:
                 pass
         self.request_broadcast()
         return self.config.public(include_devices=True, devices=self._devices()), None
+
+    async def _apply_ai_pause_changed(self, paused: bool) -> None:
+        """Side effects for the manual AI pause/resume switch (no API calls)."""
+        if paused:
+            # Cancel any active model reply/playback and discard stale work that
+            # must not burst out when the user resumes later.
+            self._pending_triggers.clear()
+            self._direct_pending.clear()
+            for item in self.suggestions:
+                if item.get("pending"):
+                    item["pending"] = False
+                    item["detail"] = "AI 已暂停，本次分析已取消。"
+            await self._cancel_generation(reason="ai_paused")
+            self._thinking = False
+            self._circus_holding_speech = False
+            self._last_error = None
+            self.messages.append({
+                "id": uuid.uuid4().hex[:12], "role": "system", "kind": "info",
+                "text": "AI 已暂停。当前回答已取消，所有模型/语音 API 与识图、风格试跑、连接测试、云端语音识别均已停用；新的提问不会发送给模型。遥测与本地数据仍然正常更新。点击顶部「恢复 AI」可继续。",
+                "created_at": time.time(), "gear": self._gear(), "meta": {"trigger": None, "latency_ms": None},
+            })
+            self._trim_messages()
+            LOG.info("AI paused manually: all API features blocked")
+        else:
+            self.messages.append({
+                "id": uuid.uuid4().hex[:12], "role": "system", "kind": "info",
+                "text": "AI 已恢复。可以继续提问；暂停期间的旧提醒不会自动补发。",
+                "created_at": time.time(), "gear": self._gear(), "meta": {"trigger": None, "latency_ms": None},
+            })
+            self._trim_messages()
+            LOG.info("AI resumed manually")
+        self.request_broadcast()
 
     def _devices(self) -> dict[str, Any]:
         if self.audio is not None and hasattr(self.audio, "devices"):
@@ -345,6 +386,10 @@ class EngineerService:
                     self.on_trigger_event(dict(trigger))
                 except Exception:
                     pass
+            # While paused still record events/career notices above, but never
+            # queue speech or model analysis for delivery after resume.
+            if self.ai_paused():
+                continue
             if trigger.get("direct"):
                 # Deterministic lap/sector/timing callouts bypass the LLM and
                 # its cooldown/flying-lap chatter rules; wording is fixed & safe.
@@ -402,6 +447,8 @@ class EngineerService:
 
     async def _deliver_direct_announcement(self) -> None:
         """Speak local qualifying timing announcements promptly, in FIFO order."""
+        if self.ai_paused():
+            return
         now = time.time()
         while self._direct_pending and now - float(self._direct_pending[0].get("t", 0)) > 45.0:
             self._direct_pending.popleft()
@@ -423,6 +470,8 @@ class EngineerService:
         await self._start_generation(kind="proactive", trigger=candidate, user_text=None, direct_text=text)
 
     async def _maybe_start_proactive(self) -> None:
+        if self.ai_paused():
+            return
         now = time.time()
         # Expire stale telemetry triggers; advice for an old corner is worse than silence.
         while self._pending_triggers and now - float(self._pending_triggers[0].get("t", 0)) > 14.0:
@@ -571,6 +620,9 @@ class EngineerService:
         })
         self._trim_messages()
         self.request_broadcast()
+        if self.ai_paused():
+            await self.on_voice_notice("AI 当前已手动暂停：本次内容没有发送给模型。请点击顶部「恢复 AI」后重新提问。", kind="info")
+            return
         if not self.api_ready():
             self._last_error = "尚未配置 AI 模型 API"
             if ack and self.audio is not None and hasattr(self.audio, "enqueue_ack"):
@@ -611,7 +663,12 @@ class EngineerService:
                     msg["pending"] = False
                     msg["interrupted"] = True
                     if not msg.get("text"):
-                        msg["text"] = "（正在组织回答时被新的语音打断）" if reason == "barge_in" else "（已让出无线电）"
+                        if reason == "ai_paused":
+                            msg["text"] = "（AI 已手动暂停，本次回答已取消）"
+                        elif reason == "barge_in":
+                            msg["text"] = "（正在组织回答时被新的语音打断）"
+                        else:
+                            msg["text"] = "（已让出无线电）"
                     break
         if task is not None and not task.done():
             task.cancel()
@@ -632,6 +689,8 @@ class EngineerService:
         self.request_broadcast()
 
     async def _start_generation(self, *, kind: str, trigger: dict[str, Any] | None = None, user_text: str | None = None, source: str = "text", ack: bool = False, direct_text: str | None = None) -> None:
+        if self.ai_paused():
+            return
         if self._current_task and not self._current_task.done():
             await self._cancel_generation(reason="superseded")
         self._generation += 1
@@ -706,6 +765,8 @@ class EngineerService:
         speak_buffer = ""
         deferred_speech: list[str] = []
         msg = next((m for m in self.messages if m.get("id") == msg_id), None)
+        if self.ai_paused():
+            return
         status_ok = True
         thinking_mode_used = ""
         reasoning_reserved = 0
@@ -752,6 +813,8 @@ class EngineerService:
                 stream = self._mock_stream(kind=kind, trigger=trigger, user_text=llm_user_text)
                 max_tokens = GEAR_CONFIG[self._gear()]["max_tokens"]
             else:
+                if self.ai_paused():
+                    return
                 settings = self._llm_settings()
                 gear = self._gear()
                 gear_cfg = GEAR_CONFIG[gear]
@@ -1109,6 +1172,8 @@ class EngineerService:
 
     # --------------------------------------------------------------- tests/actions
     async def test_api(self) -> dict[str, Any]:
+        if self.ai_paused():
+            return {"ok": False, "message": "AI 当前已暂停，未发起任何 API 请求。请先点击顶部「恢复 AI」再测试连接。"}
         if self.mock:
             await asyncio.sleep(0.05)
             return {"ok": True, "message": "模拟模式连接正常（未请求真实模型）"}
@@ -1157,6 +1222,8 @@ class EngineerService:
         Screen text is shown for reference only and is never sent to TTS, so the
         Chinese explanation never overlaps the real GP voice.
         """
+        if self.ai_paused():
+            return
         pack_id = radio_voice.pack_id_for_style(style_id)
         voice = radio_voice.PackAdapter(pack_id) if pack_id else gp_voice
         pack_label = str(voice.load_pack().get("engineer_label") or "GP") if pack_id else "GP"
@@ -1338,6 +1405,8 @@ class EngineerService:
 
     async def preview_style_trial(self, style_id: str, scenario: str | None = None) -> dict[str, Any]:
         """Stateless one-off style preview: never touches live chat history or TTS."""
+        if self.ai_paused():
+            return {"ok": False, "message": "AI 当前已暂停，风格试跑（含模型/原声选段）不可用。请先点击主界面顶部「恢复 AI」。"}
         st = get_style(style_id)
         if st.kind == "gp_audio_replay":
             return await self._trial_gp_clip_selection(st.id, scenario)
@@ -1383,6 +1452,8 @@ class EngineerService:
         }
 
     async def _trial_gp_clip_selection(self, style_id: str, scenario: str | None) -> dict[str, Any]:
+        if self.ai_paused():
+            return {"ok": False, "message": "AI 当前已暂停，未运行原声选段。请先点击主界面顶部「恢复 AI」。"}
         pack_id = radio_voice.pack_id_for_style(style_id)
         voice = radio_voice.PackAdapter(pack_id) if pack_id else gp_voice
         pack_label = str(voice.load_pack().get("engineer_label") or "GP") if pack_id else "GP"
@@ -1484,10 +1555,14 @@ class EngineerService:
             radio_state = "error"
         else:
             radio_state = "idle"
-        ready = self.api_ready()
-        if self.mock:
+        paused = self.ai_paused()
+        raw_ready = self.api_ready()
+        ready = raw_ready and not paused
+        if paused:
+            ai_status = "已暂停"
+        elif self.mock:
             ai_status = "演示模式"
-        elif not ready:
+        elif not raw_ready:
             ai_status = "未配置 API"
         elif self._last_error:
             ai_status = "接口异常"
@@ -1536,7 +1611,7 @@ class EngineerService:
                 "radio_cue_playing": bool(audio.get("cue_playing", False)),
             },
             "ai": {
-                "ready": ready, "status": ai_status, "gear": gear, "gear_label": gear_cfg["label"],
+                "ready": ready, "api_ready": raw_ready, "paused": paused, "status": ai_status, "gear": gear, "gear_label": gear_cfg["label"],
                 "model": self.config.get("llm_model"), "base_url": self.config.get("llm_base_url"),
                 "provider_label": _provider_label(str(self.config.get("llm_base_url") or "")),
                 "last_error": self._last_error, "proactive": bool(self.config.get("proactive_enabled")),

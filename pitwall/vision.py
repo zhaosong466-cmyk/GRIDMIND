@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import json
 import re
 import time
@@ -64,12 +65,15 @@ class VisionService:
     def __init__(self, config: Config, store: CareerStore) -> None:
         self.config, self.store = config, store
         self.jobs: dict[str, dict[str, Any]] = {}
+        self._tasks: dict[str, asyncio.Task[Any]] = {}
         self._lock = asyncio.Lock()
 
     def vision_model(self) -> str:
         return str(self.config.get("vision_model") or "").strip() or str(self.config.get("llm_model") or "").strip()
 
     def ready(self) -> tuple[bool, str]:
+        if self.config.get("ai_paused"):
+            return False, "AI 已手动暂停：识图 API 已停用，请先在主界面顶部点击「恢复 AI」"
         if not str(self.config.get("llm_base_url") or "").strip() or not str(self.config.get("llm_api_key") or "").strip() or not self.vision_model():
             return False, "尚未配置可用的文本/视觉模型 API"
         return True, "识图将使用同 API 的独立对话；模型=" + self.vision_model()
@@ -95,10 +99,28 @@ class VisionService:
                 self.store.mark_attachment(driver_id, a["id"], "error", msg)
             return job
         job.update(status="running", message=f"正在通过视觉模型 {self.vision_model()} 识别 {len(images)} 张截图…")
-        asyncio.create_task(self._run_job(job, images), name="gridmind-vision-" + job_id)
+        task = asyncio.create_task(self._run_job(job, images), name="gridmind-vision-" + job_id)
+        self._tasks[job_id] = task
+        task.add_done_callback(lambda _task, jid=job_id: self._tasks.pop(jid, None))
         return job
 
+    def cancel_all(self, reason: str = "AI 已暂停，识图已取消") -> None:
+        """Abort queued/in-flight vision API jobs (used by the global AI pause)."""
+        for task in list(self._tasks.values()):
+            if not task.done():
+                task.cancel()
+        self._tasks.clear()
+        for job in self.jobs.values():
+            if job.get("status") not in {"queued", "running"}:
+                continue
+            job.update(status="error", error=reason, message=reason, finished_at=time.time())
+            for aid in job.get("attachment_ids", []):
+                with contextlib.suppress(Exception):
+                    self.store.mark_attachment(job["driver_id"], aid, "error", reason[:300])
+
     async def _call_once(self, messages: list[dict[str, Any]], client: OpenAICompatClient, doc_type: str) -> dict[str, Any]:
+        if self.config.get("ai_paused"):
+            raise VisionError("AI 已暂停，识图已取消")
         raw = await client.complete(messages, max_tokens=3500, temperature=0.0)
         try:
             obj = parse_json_object(raw)
@@ -110,6 +132,8 @@ class VisionService:
                 {"role": "assistant", "content": raw[:12000]},
                 {"role": "user", "content": "上一次输出不符合固定格式，问题：" + "；".join(errs[:6]) + "。请只输出修正后的一个合法 JSON 对象，不要解释。务必满足文档类型=" + doc_type + "、tables 非空、每行只用已声明列 key、值为字符串/数字/null。"},
             ]
+            if self.config.get("ai_paused"):
+                raise VisionError("AI 已暂停，识图已取消")
             raw2 = await client.complete(repair, max_tokens=3500, temperature=0.0)
             try:
                 return validate_document(parse_json_object(raw2), doc_type)
@@ -120,7 +144,11 @@ class VisionService:
     async def _run_job(self, job: dict[str, Any], images: list[dict[str, Any]]) -> None:
         doc_type, driver_id, season_id, round_id = job["doc_type"], job["driver_id"], job["season_id"], job["round_id"]
         try:
+            if self.config.get("ai_paused"):
+                raise VisionError("AI 已暂停，识图已取消")
             async with self._lock:
+                if self.config.get("ai_paused"):
+                    raise VisionError("AI 已暂停，识图已取消")
                 settings = LLMSettings(
                     base_url=str(self.config.get("llm_base_url") or ""), model=self.vision_model(),
                     api_key=str(self.config.get("llm_api_key") or ""), temperature=0.0, max_tokens=3500,
@@ -133,16 +161,29 @@ class VisionService:
                 docs: list[dict[str, Any]] = []
                 batches = batch_images(images)
                 for bi, batch in enumerate(batches, 1):
+                    if self.config.get("ai_paused"):
+                        raise VisionError("AI 已暂停，识图已取消")
                     job["message"] = f"视觉模型正在识别第 {bi}/{len(batches)} 批截图（共 {len(images)} 张）…"
                     content: list[dict[str, Any]] = [{"type": "text", "text": target + f" 当前第 {bi}/{len(batches)} 批，这批有 {len(batch)} 张图。"}]
                     for idx, im in enumerate(batch, 1):
                         content.append({"type": "image_url", "image_url": {"url": _b64_image(im["data"], im["mime"])}})
                     messages = [{"role": "system", "content": prompt}, {"role": "user", "content": content}]
                     doc = await self._call_once(messages, client, doc_type)
+                    if self.config.get("ai_paused"):
+                        raise VisionError("AI 已暂停，识图已取消")
                     docs.append(doc)
                 merged = merge_documents(docs)
+                if self.config.get("ai_paused"):
+                    raise VisionError("AI 已暂停，识图已取消")
                 saved = self.store.commit_extraction(driver_id, doc_type, [merged], season_id=season_id, round_id=round_id, attachment_ids=job["attachment_ids"])
                 job.update(status="done", result=saved, message="识别完成并已按固定格式写入档案", finished_at=time.time())
+        except asyncio.CancelledError:
+            msg = "AI 已暂停，识图已取消"
+            job.update(status="error", error=msg, message=msg, finished_at=time.time())
+            for aid in job["attachment_ids"]:
+                with contextlib.suppress(Exception):
+                    self.store.mark_attachment(driver_id, aid, "error", msg)
+            raise
         except Exception as exc:  # noqa: BLE001
             msg = str(exc)
             if isinstance(exc, LLMError):

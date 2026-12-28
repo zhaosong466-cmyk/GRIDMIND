@@ -80,7 +80,7 @@
       last_transcript: null, partial_transcript: null, echo_guard: true,
     },
     ai: {
-      ready: false, status: '未配置', gear: 'standard', gear_label: '标准', model: '',
+      ready: false, api_ready: false, paused: false, status: '未配置', gear: 'standard', gear_label: '标准', model: '',
       base_url: '', provider_label: 'OpenAI 兼容', last_error: null, proactive: true,
     },
     messages: [], suggestions: [], events: [], settings: {}, default_prompt: '',
@@ -730,6 +730,45 @@
     return { state: 'warn', pulse: 'on', label: '等待遥测', title: `UDP ${host}:${port} 监听中，等待 F1 25 遥测数据` };
   }
 
+  let aiPauseBusy = false;
+  function aiIsPaused() {
+    return !!(state.ai && state.ai.paused);
+  }
+  function renderAiPauseUI(ai) {
+    const paused = !!ai.paused;
+    const label = paused ? '恢复 AI' : '暂停 AI';
+    const title = paused
+      ? 'AI 已暂停：当前回答已取消，聊天、主动提醒、识图、风格试跑、连接测试、云端识别均不会发起请求。点击恢复 AI 对话。'
+      : '一键暂停工程师 AI 对话与所有走 API 的 AI 功能：取消当前回答，并阻止聊天、主动提醒、识图、风格试跑、连接测试、云端语音识别请求。遥测与本地数据仍正常更新。';
+    [E.aiPauseBtn, E.hudAiPauseBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.classList.toggle('is-paused', paused);
+      btn.setAttribute('aria-pressed', paused ? 'true' : 'false');
+      btn.disabled = aiPauseBusy;
+      btn.title = title;
+    });
+    setText(E.aiPauseBtnLabel, label);
+    setText(E.hudAiPauseBtnLabel, label);
+  }
+  async function toggleAiPause() {
+    if (aiPauseBusy || !hasState) return;
+    const target = !aiIsPaused();
+    aiPauseBusy = true;
+    renderAiPauseUI(isObj(state.ai) ? state.ai : {});
+    try {
+      const res = await sendAction('set_ai_paused', { paused: target }, { timeout: 8000 });
+      if (res && res.ok) {
+        showToast(res.message || (target ? 'AI 已暂停，所有 API 功能已停止' : 'AI 已恢复，可以继续对话'), target ? 'info' : 'success', 3600);
+        if (wsStatus !== 'open') await fetchState();
+      } else {
+        showToast(resultMessage(res, target ? '暂停 AI 失败，请重试' : '恢复 AI 失败，请重试'), 'error', 4200);
+      }
+    } finally {
+      aiPauseBusy = false;
+      scheduleRender();
+    }
+  }
+
   function apiInfo() {
     const ai = isObj(state.ai) ? state.ai : {};
     const titleBits = [];
@@ -738,6 +777,7 @@
     if (ai.status) titleBits.push(ai.status);
     if (ai.last_error) titleBits.push(`最近错误：${ai.last_error}`);
     const title = `AI 接口：${titleBits.join(' · ') || '未配置'}`;
+    if (ai.paused) return { state: 'warn', pulse: 'off', label: '已暂停', title: `${title} · 所有 API 与工程师对话已手动暂停` };
     if (ai.ready) return { state: 'ok', pulse: 'off', label: '就绪', title };
     if (ai.last_error) return { state: 'bad', pulse: 'off', label: '异常', title };
     const raw = typeof ai.status === 'string' && ai.status.trim() && ai.status.trim() !== '未配置' ? ai.status.trim() : '';
@@ -775,6 +815,7 @@
     const api = apiInfo();
     applyChip(E.apiChip, api);
     setText(E.apiLabel, api.label);
+    renderAiPauseUI(isObj(state.ai) ? state.ai : {});
 
     const gear = activeGear();
     const gl = gearLabel(gear);
@@ -2524,16 +2565,18 @@
   function renderAiBanner() {
     const ai = isObj(state.ai) ? state.ai : {};
     const ready = !!ai.ready;
+    const paused = !!ai.paused;
     const hasErr = !!ai.last_error;
-    const bannerState = ready ? 'ok' : (hasErr ? 'bad' : 'warn');
+    const bannerState = paused ? 'warn' : (ready ? 'ok' : (hasErr ? 'bad' : 'warn'));
     setData(E.aiStatusBanner, 'state', bannerState);
-    setText(E.aiStatusTitle, ready ? `AI 已就绪 · ${ai.status || '可用'}` : `AI 未就绪 · ${ai.status || '未配置'}`);
+    setText(E.aiStatusTitle, paused ? 'AI 已手动暂停 · 所有 API 与工程师对话已停用' : (ready ? `AI 已就绪 · ${ai.status || '可用'}` : `AI 未就绪 · ${ai.status || '未配置'}`));
     const parts = [];
+    if (paused) parts.push('当前回答已取消；不会发起聊天、主动提醒、识图、风格试跑、连接测试或云端语音识别请求。点击顶部「恢复 AI」继续。');
     if (ai.provider_label) parts.push(`接口类型 ${ai.provider_label}`);
     if (ai.model) parts.push(`模型 ${ai.model}`);
     if (ai.base_url) parts.push(ai.base_url);
     if (hasErr) parts.push(`最近错误：${ai.last_error}`);
-    if (!ready && !hasErr) parts.push('填写下方接口配置并保存后，点击“测试模型连通性”验证。');
+    if (!paused && !ready && !hasErr) parts.push('填写下方接口配置并保存后，点击“测试模型连通性”验证。');
     setText(E.aiStatusMeta, parts.join(' · '));
   }
 
@@ -2594,7 +2637,7 @@
     const { active, simulated } = telemetryView();
     setText(E.aboutVersion, `v${app.version || '1.0.0'}`);
     setText(E.aboutMode, (app.demo_mode || simulated) ? '演示 · 合成数据' : '实时 · F1 25 遥测');
-    setText(E.aboutAi, ai.ready ? `就绪 · ${ai.status || '可用'}` : `未就绪 · ${ai.status || '未配置'}`);
+    setText(E.aboutAi, ai.paused ? '已暂停 · 点击顶部「恢复 AI」继续' : (ai.ready ? `就绪 · ${ai.status || '可用'}` : `未就绪 · ${ai.status || '未配置'}`));
     const link = linkInfo();
     setText(E.aboutWs, link.label === '在线' ? '已连接（WebSocket）' : (link.label === '离线' ? '离线' : `重连中 · ${link.label}`));
     const simActive = active && simulated;
@@ -2853,6 +2896,9 @@
     E.hudExitBtn.addEventListener('click', () => toggleOverlay(false));
     E.hudSettingsBtn.addEventListener('click', () => openSettings(activeTab || 'ai'));
     E.hudGearBtn.addEventListener('click', cycleGear);
+    [E.aiPauseBtn, E.hudAiPauseBtn].forEach((btn) => {
+      if (btn) btn.addEventListener('click', () => { void toggleAiPause(); });
+    });
     E.quitAppBtn.addEventListener('click', quitApp);
 
     // 确认框

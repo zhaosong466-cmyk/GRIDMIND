@@ -63,6 +63,9 @@ DEFAULTS: dict[str, Any] = {
     "custom_branding": {},
     "proactive_enabled": True,
     "proactive_cooldown_s": 14.0,
+    # Manual global kill-switch for all AI / API functions (chat, proactive,
+    # vision extraction, style trial, connection test, cloud ASR fallback).
+    "ai_paused": False,
     # Engineer response intensity & dialogue persona style
     "gear": "standard",
     "dialogue_style": "default",

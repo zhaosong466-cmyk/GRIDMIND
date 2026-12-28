@@ -1186,6 +1186,10 @@ class AudioEngine:
                 return ""
             except Exception as exc:  # noqa: BLE001
                 local_error = exc
+        if self.config.get("ai_paused"):
+            if local_error is not None:
+                raise RuntimeError("AI 已暂停，未调用云端语音识别") from local_error
+            raise RuntimeError("AI 已暂停，未调用云端语音识别")
         if self.config.get("cloud_asr_enabled"):
             return self._cloud_transcribe(pcm, sr)
         if local_error is not None:
@@ -1194,6 +1198,8 @@ class AudioEngine:
 
     def _cloud_transcribe(self, pcm: bytes, sr: int) -> str:
         """Optional opt-in fallback to a low-cost OpenAI-compatible transcription API."""
+        if self.config.get("ai_paused"):
+            raise RuntimeError("AI 已暂停，未调用云端语音识别")
         import httpx
         base = str(self.config.get("cloud_asr_base_url") or "").strip().rstrip("/")
         model = str(self.config.get("cloud_asr_model") or "").strip()

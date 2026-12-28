@@ -68,6 +68,9 @@
     </div>
 
     <div class="top-actions">
+      <button class="btn btn--ghost ai-pause-btn" id="aiPauseBtn" type="button" aria-pressed="false" title="一键暂停工程师 AI 对话与所有 API 功能">
+        <span class="ai-pause-dot" aria-hidden="true"></span><span id="aiPauseBtnLabel">暂停 AI</span>
+      </button>
       <button class="btn btn--ghost btn--hud" id="hudBtn" type="button" title="切换紧凑 HUD 悬浮视图">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><rect x="12.5" y="11" width="6" height="6" rx="1" fill="currentColor" stroke="none"/><path d="M6 8h7"/></svg>
         <span id="hudBtnLabel">HUD 模式</span>
@@ -382,6 +385,7 @@
     <div class="hud-top-right">
       <span class="hud-chip" id="hudLinkChip" data-state="warn"><i class="tdot" aria-hidden="true"></i><span id="hudLinkText">重连中</span></span>
       <span class="hud-chip" id="hudUdpChip" data-state="idle"><i class="tdot" aria-hidden="true"></i><span id="hudUdpText">等待遥测</span></span>
+      <button class="hud-btn ai-pause-btn" id="hudAiPauseBtn" type="button" aria-pressed="false" title="一键暂停工程师 AI 对话与所有 API 功能"><span class="ai-pause-dot" aria-hidden="true"></span><span id="hudAiPauseBtnLabel">暂停 AI</span></button>
       <button class="hud-btn" id="hudSettingsBtn" type="button">设置</button>
       <button class="hud-btn hud-btn--accent" id="hudExitBtn" type="button" title="退出 HUD，返回完整赛控台">展开主控台</button>
     </div>

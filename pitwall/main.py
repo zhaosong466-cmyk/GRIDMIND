@@ -421,6 +421,8 @@ class GridMindServer:
                 await self.receiver.start()
 
     def _on_config_changed(self, changed: dict[str, Any]) -> None:
+        if changed.get("ai_paused"):
+            self.vision.cancel_all("AI 已暂停，识图已取消")
         if any(k in changed for k in ("simulation_mode", "udp_host", "udp_port")):
             if self.loop is not None:
                 self.loop.create_task(self._setup_transport())
@@ -631,7 +633,8 @@ class GridMindServer:
             ok=True,
             active=normalize_style_id(self.config.get("dialogue_style")),
             styles=list_styles_public(),
-            api_ready=bool(self.service.api_ready() and not is_mock),
+            api_ready=bool(self.service.api_ready() and not is_mock and not self.service.ai_paused()),
+            paused=bool(self.service.ai_paused()),
             mock=is_mock,
         )
 
@@ -780,6 +783,15 @@ class GridMindServer:
         if action == "test_api":
             result = await service.test_api()
             return web.json_response(result, dumps=_json_dumps)
+        if action == "set_ai_paused":
+            paused = bool(payload.get("paused"))
+            _settings, error = await service.update_settings({"ai_paused": paused})
+            if error:
+                return web.json_response({"ok": False, "message": error}, dumps=_json_dumps, status=400)
+            return web.json_response({
+                "ok": True, "paused": paused,
+                "message": "AI 已暂停：所有 API 功能与工程师对话均已停止" if paused else "AI 已恢复，可以继续提问和识图",
+            }, dumps=_json_dumps)
         if action == "test_tts":
             result = await service.test_tts()
             return web.json_response(result, dumps=_json_dumps)
