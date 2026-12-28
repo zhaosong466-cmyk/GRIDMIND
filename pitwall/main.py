@@ -360,8 +360,6 @@ class GridMindServer:
         self.store = CareerStore()
         self.vision = VisionService(self.config, self.store)
         self._last_notice_uid: str | None = None
-        self._ever_client_connected = False
-        self._last_ws_disconnect_at: float | None = None
 
     def mark_dirty(self) -> None:
         if self.loop is not None and not self.loop.is_closed():
@@ -1108,7 +1106,6 @@ class GridMindServer:
         ws = web.WebSocketResponse(heartbeat=25.0, max_msg_size=256 * 1024)
         await ws.prepare(request)
         self.ws_clients.add(ws)
-        self._ever_client_connected = True
         try:
             await self._send_json(ws, {"type": "snapshot", "state": self._ui_payload()})
             async for msg in ws:
@@ -1123,8 +1120,6 @@ class GridMindServer:
                     break
         finally:
             self.ws_clients.discard(ws)
-            if not self.ws_clients:
-                self._last_ws_disconnect_at = time.monotonic()
         return ws
 
     async def _broadcast_loop(self) -> None:
@@ -1169,17 +1164,12 @@ class GridMindServer:
                     break
                 if self.window is not None and self.window.enabled and not self.window._opened_browser and self.window.poll_closed():
                     break
-                # Heartbeat safety net: if the dedicated UI window/browser
-                # disconnected and never came back, do not leave an orphaned
-                # server holding the port (which made later launches fail).
-                if (
-                    self.window is not None and self.window.enabled
-                    and self._ever_client_connected and not self.ws_clients
-                    and self._last_ws_disconnect_at is not None
-                    and time.monotonic() - self._last_ws_disconnect_at > 12.0
-                ):
-                    LOG.info("GRIDMIND UI client disconnected; closing orphaned instance")
-                    break
+                # Do NOT exit on a temporary WebSocket/client disconnect:
+                # during F1 gameplay the browser can pause/throttle its
+                # reconnect timers and a transient WS drop is not a window
+                # close. Exiting here killed active races. A truly stale
+                # background instance is harmless now: the next launch
+                # detects /api/state and simply reopens this UI window.
                 await asyncio.sleep(0.4)
         except asyncio.CancelledError:
             raise
