@@ -1038,11 +1038,13 @@ class RaceState:
             lap = _d(lap_rows[idx]) if idx < len(lap_rows) else {}
             cur_lap = _i(lap.get("m_currentLapNum"), 0)
             total_laps = _i(session.get("m_totalLaps"), 0)
-            fuel_laps = _f(st.get("m_fuelRemainingLaps"))
+            # Race-mode MFD value is laps of surplus AFTER all scheduled laps
+            # (negative = deficit). Do NOT subtract laps_left again.
+            fuel_surplus = _f(st.get("m_fuelRemainingLaps"))
             fuel_kg = _f(st.get("m_fuelInTank"))
-            if total_laps > 0 and cur_lap > 0 and fuel_laps is not None and 0 < fuel_laps < 200:
+            if total_laps > 0 and cur_lap > 0 and fuel_surplus is not None and -200 <= fuel_surplus <= 200:
                 laps_left = max(1, total_laps - cur_lap + 1)
-                margin = fuel_laps - laps_left
+                margin = fuel_surplus
                 level = None
                 if margin < -0.3:
                     level = "critical"
@@ -1057,9 +1059,10 @@ class RaceState:
                             self._latched.discard(f"fuel_margin_{lvl}")
                     self._emit_trigger(
                         key, level, "燃油余量需要管理",
-                        f"油箱约 {fuel_kg:.1f} kg，MFD 估算可跑 {fuel_laps:.1f} 圈，距完赛约 {laps_left} 圈（余量 {margin:+.1f} 圈）。给车手的动作建议直接围绕节省燃油、调整驾驶节奏/混合比/ERS 或收紧完赛目标；MFD 是估算值。规则只作内部筛选，不要向车手复述。",
+                        f"油箱约 {fuel_kg:.1f} kg，比赛 MFD 显示完赛后燃油富余 {fuel_surplus:+.1f} 圈（正值是跑完全程后多出的余量，负值是缺口；不是当前剩余可跑总圈数；距完赛约 {laps_left} 圈）。"
+                        "只有富余偏低/为负才需要管理：直接围绕节省燃油、调整驾驶节奏/混合比/ERS 或收紧完赛目标；暂不需要常规保油。MFD 是估算值，规则只作内部筛选，不要向车手复述。",
                         code="FUEL", tone="danger" if level == "critical" else "warn", now=now,
-                        data={"fuel_kg": fuel_kg, "fuel_laps": fuel_laps, "laps_left": laps_left},
+                        data={"fuel_kg": fuel_kg, "fuel_surplus_laps": fuel_surplus, "laps_left": laps_left, "fuel_data_basis": "race_surplus_after_finish"},
                         dedupe_s=10,
                     )
             energy = _f(st.get("m_ersStoreEnergy"))
@@ -1165,10 +1168,31 @@ class RaceState:
         compound_actual = _i(ps.get("m_actualTyreCompound"), -1)
         compound_visual = _i(ps.get("m_visualTyreCompound"), -1)
         tyre_name = compound_label(compound_actual, compound_visual) if ps else "—"
-        fuel_laps = _f(ps.get("m_fuelRemainingLaps"))
-        # Some packets report 0 as unavailable; treat non-positive laps as unknown.
-        if fuel_laps is not None and not (0 < fuel_laps < 500):
-            fuel_laps = None
+        fuel_raw_laps = _f(ps.get("m_fuelRemainingLaps"))
+        if fuel_raw_laps is not None and not math.isfinite(float(fuel_raw_laps)):
+            fuel_raw_laps = None
+        # F1 25 MFD semantics differ by session type:
+        # - Race/Sprint: m_fuelRemainingLaps is the fuel delta / laps of fuel
+        #   surplus AFTER completing the full race distance (may be negative
+        #   when short). It is NOT total laps remaining; never subtract laps_left.
+        # - Qualifying/Practice/Time Trial: it is the number of laps the
+        #   remaining fuel can still run.
+        fuel_laps_remaining: float | None = None
+        fuel_surplus_laps: float | None = None
+        fuel_laps_available: float | None = None
+        if session_mode == "race":
+            if fuel_raw_laps is not None and -200.0 <= fuel_raw_laps <= 200.0:
+                fuel_surplus_laps = round(float(fuel_raw_laps), 2)
+                current_lap_no = _i(pl.get("m_currentLapNum"), 0)
+                if total_laps > 0 and current_lap_no > 0:
+                    laps_left_for_fuel = max(1, total_laps - current_lap_no + 1)
+                    fuel_laps_available = round(max(0.0, laps_left_for_fuel + fuel_surplus_laps), 2)
+            fuel_data_basis = "race_surplus_after_finish" if fuel_surplus_laps is not None else "unavailable"
+        else:
+            if fuel_raw_laps is not None and 0.0 < fuel_raw_laps < 500.0:
+                fuel_laps_remaining = round(float(fuel_raw_laps), 2)
+                fuel_laps_available = fuel_laps_remaining
+            fuel_data_basis = "remaining_laps_of_fuel" if fuel_laps_remaining is not None else "unavailable"
         fuel_kg = _f(ps.get("m_fuelInTank"))
         fuel_capacity = _f(ps.get("m_fuelCapacity"))
         ers_energy = _f(ps.get("m_ersStoreEnergy"))
@@ -1357,7 +1381,10 @@ class RaceState:
                 "tyre_age_laps": _i(ps.get("m_tyresAgeLaps"), 0) if ps else None,
                 "fuel_kg": round(fuel_kg, 2) if fuel_kg is not None else None,
                 "fuel_capacity_kg": round(fuel_capacity, 2) if fuel_capacity is not None else None,
-                "fuel_laps_remaining": round(fuel_laps, 2) if fuel_laps is not None else None,
+                "fuel_laps_remaining": fuel_laps_remaining,
+                "fuel_surplus_laps": fuel_surplus_laps,
+                "fuel_laps_available": fuel_laps_available,
+                "fuel_data_basis": fuel_data_basis,
                 "fuel_mix": FUEL_MIX_LABELS.get(_i(ps.get("m_fuelMix"), -1), "未知") if ps else "未知",
                 "ers_pct": ers_pct,
                 "ers_mode": ERS_MODE_LABELS.get(_i(ps.get("m_ersDeployMode"), -1), "未知") if ps else "未知",
@@ -1406,7 +1433,9 @@ class RaceState:
             "lap": snap_player["lap"], "total_laps": total_laps,
             "last_lap_s": snap_player["last_lap_s"], "current_lap_s": snap_player["current_lap_s"], "best_lap_s": snap_player["best_lap_s"],
             "sectors": sectors, "gap_ahead_s": gap_ahead, "gap_behind_s": gap_behind, "gap_leader_s": gap_leader,
-            "fuel_kg": snap_player["fuel_kg"], "fuel_laps": snap_player["fuel_laps_remaining"], "fuel_capacity_kg": snap_player["fuel_capacity_kg"],
+            "fuel_kg": snap_player["fuel_kg"], "fuel_laps": snap_player["fuel_laps_available"], "fuel_capacity_kg": snap_player["fuel_capacity_kg"],
+            "fuel_laps_remaining": snap_player["fuel_laps_remaining"], "fuel_surplus_laps": snap_player["fuel_surplus_laps"],
+            "fuel_laps_available": snap_player["fuel_laps_available"], "fuel_data_basis": snap_player["fuel_data_basis"],
             "ers_pct": ers_pct, "ers_mode": snap_player["ers_mode"], "tyre": tyre_name, "tyre_age": snap_player["tyre_age_laps"],
             "tyre_wear_pct": snap_player["tyres_max_wear_pct"],
             "tyre_temp_c": snap_player["tyres_avg_surface_temp_c"], "tyre_pressure_psi": round(sum(tyre_pressure) / len(tyre_pressure), 2) if tyre_pressure else None,

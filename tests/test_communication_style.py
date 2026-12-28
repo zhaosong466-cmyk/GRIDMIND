@@ -64,7 +64,7 @@ def test_race_context_has_traffic_clue_only_when_relevant_and_no_low_value_wear(
     for noise in ("engine_mguh", "engine_mguk", "engine_tc_wear", "engine_ice", "玩家本车高精度运动数据摘要", "引擎温度"):
         assert noise not in ctx
     assert "车损与故障：" not in ctx  # low-level minor damage is not recited; only significant damage appears
-    assert "燃油：油量" in ctx
+    assert "燃油（正赛口径）：油量" in ctx and "MFD 显示完赛后富余 +18.0 圈" in ctx
     assert "所有规则与限制只供内部筛选建议" in ctx and "不要向车手复述条文" in ctx
 
 

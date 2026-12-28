@@ -205,18 +205,35 @@ def build_race_context(snapshot: dict[str, Any], gear: str = "standard", trigger
             f"胎压 {_range(wp, ' psi')}，起泡最大 {max(bl) if bl else '未知'}%；刹车最高 {max(bt) if bt else '未知'}℃。"
         )
         lines.append(tyre_line)
-        fuel_line = (
-            f"燃油：油量 {_num(p.get('fuel_kg'), '.1f')} kg"
+        fuel_base = (
+            f"油量 {_num(p.get('fuel_kg'), '.1f')} kg"
             + (f"/容量 {_num(p.get('fuel_capacity_kg'), '.1f')} kg" if p.get("fuel_capacity_kg") is not None else "")
-            + f"，混合比 {p.get('fuel_mix', '未知')}，MFD 估剩余可跑 {_num(p.get('fuel_laps_remaining'), '.1f')} 圈"
+            + f"，混合比 {p.get('fuel_mix', '未知')}"
         )
-        if p.get("fuel_laps_remaining") is not None and s.get("total_laps") and p.get("lap"):
-            laps_left = max(1, int(s["total_laps"]) - int(p["lap"]) + 1)
-            fuel_line += f"（距完赛约 {laps_left} 圈，余量 {float(p['fuel_laps_remaining']) - laps_left:+.1f} 圈）"
         if mode == "race":
-            if p.get("fuel_kg") is None and p.get("fuel_laps_remaining") is None:
-                fuel_line += "；燃油数据不可用（可能受遥测权限限制），不要猜测"
-            lines.append(fuel_line + "。")
+            if p.get("fuel_surplus_laps") is not None:
+                fuel_line = (
+                    f"燃油（正赛口径）：{fuel_base}，MFD 显示完赛后富余 {float(p['fuel_surplus_laps']):+.1f} 圈"
+                    "【这是跑完全程后的富余/缺口圈数，不是当前剩余可跑总圈数；正值=富余，负值=缺口，"
+                    "绝对不要再减去距完赛圈数，也不要把正数当成当前余量极少】"
+                )
+                if p.get("total_laps") and p.get("lap"):
+                    laps_left = max(1, int(p["total_laps"]) - int(p["lap"]) + 1)
+                    fuel_line += f"；距完赛约 {laps_left} 圈"
+                if p.get("fuel_laps_available") is not None:
+                    fuel_line += f"，按当前油量预计还能跑约 {_num(p.get('fuel_laps_available'), '.1f')} 圈"
+                fuel_line += "。只有富余偏低/为负或持续快速下降接近零时才建议节油；富余健康时不要提醒省油。"
+            else:
+                fuel_line = f"燃油（正赛口径）：{fuel_base}；完赛后燃油富余额不可用（可能受遥测权限限制），不要猜测或当作余量极少。"
+            lines.append(fuel_line)
+        else:
+            if p.get("fuel_laps_remaining") is not None:
+                lines.append(
+                    f"燃油（排位/练习口径）：{fuel_base}，MFD 显示当前剩余燃油还能跑 {_num(p.get('fuel_laps_remaining'), '.1f')} 圈"
+                    "【这是单车/剩余燃油可跑圈数，只用于本次出场/单圈燃油规划；不是正赛完赛富余，也不要套用正赛省油或轮胎策略】。"
+                )
+            else:
+                lines.append(f"燃油（排位/练习口径）：{fuel_base}；剩余可跑圈数不可用，不要猜测。")
         ers_line = f"ERS 可用储能 {_num(p.get('ers_pct'), '.0f')}%，部署模式 {p.get('ers_mode', '未知')}。"
         lines.append(ers_line)
 

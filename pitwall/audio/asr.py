@@ -18,10 +18,10 @@ faster-whisper / numpy，也不加载任何模型权重。模型缺失、目录�
 
 公开接口
 --------
-``class LocalASR(model_dir=None, compute_type='int8', language='zh', device='cpu', cloud_config=None, *, beam_size=2, cpu_threads=0, initial_prompt=None)``
+``class LocalASR(model_dir=None, compute_type='int8', language='auto', device='cpu', cloud_config=None, *, beam_size=2, cpu_threads=0, initial_prompt=None)``
     * ``model_dir``：见上；``None`` 使用默认目录。
     * ``compute_type``：传给 faster-whisper/CTranslate2，默认 ``"int8"``。
-    * ``language``：默认 ``"zh"``；``"auto"`` / ``None`` 为自动检测语言。
+    * ``language``：默认 ``"auto"``（自动检测并保留原语言、不翻译）；可显式指定 ``zh`` / ``en``。
     * ``device``：默认 ``"cpu"``；也可 ``"cuda"`` 等（需对应运行库）。
     * ``cloud_config``：仅原样保存（``self.cloud_config``），**本模块不实现、不调用任何云端/网络
       识别**；云端回退（如需要）由上层根据可用性状态自行实现。
@@ -402,7 +402,7 @@ class LocalASR:
         self,
         model_dir: str | os.PathLike[str] | None = None,
         compute_type: str = "int8",
-        language: str | None = "zh",
+        language: str | None = "auto",
         device: str = "cpu",
         cloud_config: Any = None,
         *,

@@ -187,7 +187,7 @@ class DemoSimulation:
                                 "m_tractionControl": 1, "m_antiLockBrakes": 1, "m_fuelMix": 1 if is_me else 0,
                                 "m_frontBrakeBias": 56, "m_pitLimiterStatus": 0,
                                 "m_fuelInTank": max(12.5, 92.0 - laps_completed * 7.3 - elapsed * 0.02) if is_me else 0,
-                                "m_fuelCapacity": 110.0, "m_fuelRemainingLaps": max(1.2, 12.3 - laps_completed * 0.96) if is_me else 0,
+                                "m_fuelCapacity": 110.0, "m_fuelRemainingLaps": max(-0.6, 3.0 - laps_completed * 0.24) if is_me else 0,
                                 "m_maxRPM": 15000, "m_idleRPM": 4000, "m_maxGears": 8,
                                 "m_drsAllowed": 1, "m_drsActivationDistance": 0, "m_actualTyreCompound": 17,
                                 "m_visualTyreCompound": 17, "m_tyresAgeLaps": age if is_me else (age + i) % 12,

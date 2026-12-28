@@ -311,7 +311,7 @@
           <div class="aux-item">
             <span class="lbl">燃油 <i>FUEL</i></span>
             <div class="aux-val"><b id="tFuel">--</b></div>
-            <small id="tFuelLaps">-- 圈余量</small>
+                <small id="tFuelLaps">-- 油量圈数</small>
           </div>
           <div class="aux-item">
             <span class="lbl">DRS</span>
@@ -709,9 +709,9 @@
                   <input class="input" id="f_asr_model" name="asr_model" type="text" data-field="asr_model" maxlength="240" placeholder="本地 Whisper 模型目录 / 名称" spellcheck="false" autocapitalize="off">
                 </div>
                 <div class="field">
-                  <label class="field-label" for="f_asr_language"><span>识别语言</span><small>如 zh / auto</small></label>
-                  <input class="input" id="f_asr_language" name="asr_language" type="text" data-field="asr_language" list="asrLanguageList" maxlength="16" placeholder="zh" spellcheck="false" autocapitalize="off">
-                  <datalist id="asrLanguageList"><option value="zh"></option><option value="auto"></option><option value="en"></option></datalist>
+                  <label class="field-label" for="f_asr_language"><span>识别语言</span><small>auto 自动检测并保留原语言，不翻译</small></label>
+                  <input class="input" id="f_asr_language" name="asr_language" type="text" data-field="asr_language" list="asrLanguageList" maxlength="16" placeholder="auto" spellcheck="false" autocapitalize="off">
+                  <datalist id="asrLanguageList"><option value="auto"></option><option value="zh"></option><option value="en"></option></datalist>
                 </div>
                 <div class="field">
                   <label class="field-label" for="f_asr_compute_type"><span>计算精度</span><small>faster-whisper</small></label>

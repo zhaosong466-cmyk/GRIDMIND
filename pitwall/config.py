@@ -83,7 +83,7 @@ DEFAULTS: dict[str, Any] = {
     "radio_chime_volume": 0.72,
     "telemetry_online_cue_enabled": True,
     "asr_model": str(WHISPER_DIR),
-    "asr_language": "zh",
+    "asr_language": "auto",
     "asr_compute_type": "int8",
     "cloud_asr_enabled": False,
     "cloud_asr_base_url": "",
@@ -101,6 +101,7 @@ MASK = "••••••••"
 # Exact SHA-256 of previous built-in defaults whose prompt can be upgraded
 # automatically. User-edited prompts (different hashes) are never overwritten.
 LEGACY_SYSTEM_PROMPT_HASHES = {
+    "e6f94dc12c78e23073ca1afed0f5c49cf28abe882ab2663346ea6617795c9468",  # pre-fuel-semantics v1.7.6 default
     "e2ab4eb7780d866072df4ef167c5a97903739142442d82f9b3d243105f9764ad",  # v1.1 initial default
     "e201dd2c24ec1e271f81b84cfb9047f0b9d103d02d3e196a74c93a2d89f88550",  # v1.1.1 defensive-tone interim default
     "90c3d6b61d774380878be669e4e85c4bd19f73b709b8ed33b90a53ad57affa1c",  # v1.1.2 mode-aware interim default
@@ -256,6 +257,7 @@ class Config:
             data = copy.deepcopy(DEFAULTS)
             upgraded_prompt = False
             upgraded_vision_prompt = False
+            upgraded_asr_language = False
             if self.path.exists():
                 try:
                     loaded = json.loads(self.path.read_text(encoding="utf-8"))
@@ -272,6 +274,12 @@ class Config:
                             if old_vision and hashlib.sha256(old_vision.encode("utf-8")).hexdigest() in legacy_hashes:
                                 data[key] = PROMPT_DEFAULTS[key]
                                 upgraded_vision_prompt = True
+                        # Old built-in default forced Whisper to Chinese, which
+                        # translated/transliterated English speech. Preserve the
+                        # spoken language by auto-detecting once.
+                        if str(loaded.get("asr_language") or "").strip().lower() == "zh":
+                            data["asr_language"] = "auto"
+                            upgraded_asr_language = True
                 except (OSError, ValueError) as exc:
                     # Never lose a config to a bad write; keep defaults and report.
                     LOG.warning("Ignored unreadable config %s: %s", self.path.name, exc)
@@ -281,7 +289,7 @@ class Config:
             self._data = data
             self._saved_data = copy.deepcopy(data)
             self._runtime_keys.clear()
-            if upgraded_prompt or upgraded_vision_prompt:
+            if upgraded_prompt or upgraded_vision_prompt or upgraded_asr_language:
                 # Preserve API keys and every other user setting; only replace
                 # untouched legacy built-in prompts with the new defaults.
                 self.save()

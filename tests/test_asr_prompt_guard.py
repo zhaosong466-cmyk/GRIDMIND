@@ -79,7 +79,8 @@ def test_audio_engine_no_longer_sends_an_initial_prompt_to_whisper(tmp_path: Pat
     engine = AudioEngine(Config(tmp_path / "config.json"))
     engine._init_asr()  # noqa: SLF001
     assert "initial_prompt" not in captured
-    assert captured["language"] == "zh" and captured["beam_size"] == 1
+    # Auto-detect language and transcribe verbatim so English is not translated.
+    assert captured["language"] == "auto" and captured["beam_size"] == 1
 
 
 def test_empty_echo_transcript_never_becomes_a_user_message_or_llm_request(tmp_path: Path) -> None:

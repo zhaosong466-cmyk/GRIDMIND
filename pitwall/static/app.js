@@ -953,8 +953,19 @@
 
     const fuel = active && isNum(t.fuel_kg) ? Math.max(0, t.fuel_kg) : null;
     setText(E.tFuel, fuel === null ? P : `${fmtOne(fuel)} kg`);
-    const fuelLaps = active && isNum(t.fuel_laps) ? t.fuel_laps : null;
-    setText(E.tFuelLaps, fuelLaps === null ? '-- 圈余量' : `${fmtOne(fuelLaps)} 圈余量`);
+    const raceMode = t.session_mode === 'race';
+    const fuelSurplus = active && raceMode && isNum(t.fuel_surplus_laps) ? t.fuel_surplus_laps : null;
+    const fuelRemaining = active && !raceMode && isNum(t.fuel_laps_remaining) ? t.fuel_laps_remaining : null;
+    if (fuelSurplus !== null) {
+      setText(E.tFuelLaps, fuelSurplus >= 0 ? `完赛富余 +${fmtOne(fuelSurplus)} 圈` : `完赛缺口 ${fmtOne(Math.abs(fuelSurplus))} 圈`);
+      if (E.tFuelLaps) E.tFuelLaps.title = '正赛燃油口径：跑完全程后的富余/缺口圈数（正值=富余，负值=缺口），不是当前剩余可跑总圈数';
+    } else if (fuelRemaining !== null) {
+      setText(E.tFuelLaps, `剩余可跑 ${fmtOne(fuelRemaining)} 圈`);
+      if (E.tFuelLaps) E.tFuelLaps.title = '排位/练习燃油口径：当前剩余燃油还能跑几圈';
+    } else {
+      setText(E.tFuelLaps, '-- 油量圈数');
+      if (E.tFuelLaps) E.tFuelLaps.title = '';
+    }
 
     const drs = active && typeof t.drs === 'boolean' ? t.drs : null;
     setText(E.tDrs, drs === null ? P : (drs ? 'OPEN' : '关闭'));

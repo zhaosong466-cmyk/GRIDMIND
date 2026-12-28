@@ -990,6 +990,9 @@ class EngineerService:
         mode = (snap.get("session") or {}).get("mode", "unknown")
         phase = (snap.get("player") or {}).get("lap_phase_label", "未知")
         tyre = t.get("tyre") or "未知轮胎"
+        fuel_surplus = t.get("fuel_surplus_laps")
+        fuel_available = t.get("fuel_laps_available")
+        fuel_remaining = t.get("fuel_laps_remaining")
         if not snap.get("live"):
             text = "演示模式：目前还没有收到遥测。请确认 F1 25 已开启 2025 格式的 UDP 输出；真实回答需要你在设置中填入 OpenAI 兼容的 API。"
         elif kind == "proactive" and mode in {"qualifying", "time_trial", "practice"}:
@@ -1019,7 +1022,6 @@ class EngineerService:
             pos = t.get("position") or 0
             tyre = t.get("tyre") or "未知轮胎"
             age = t.get("tyre_age") if t.get("tyre_age") is not None else "?"
-            fuel = t.get("fuel_laps")
             advice = "先确认这一信息与当前圈速、差距和进站窗口是否一致，再决定是否立即行动。"
             low = label + str((trigger or {}).get("detail", ""))
             gb, ga = t.get("gap_behind_s"), t.get("gap_ahead_s")
@@ -1032,7 +1034,11 @@ class EngineerService:
             elif any(k in low for k in ("轮胎", "起泡")):
                 advice = "轮胎已进入需要管理的区间。先减少滑动和长距离重刹，留意圈速衰减；如果接近进站窗口或磨损继续快速上升，就安排进站。但也要看出站交通：" + traffic
             elif "燃油" in low:
-                advice = "燃油余量偏紧，优先使用稀混合并减少无效的全油门滑动；若仍不足以完赛，调整驾驶节奏与目标，把能省下的油稳出来。"
+                if fuel_surplus is not None:
+                    advice = (f"正赛 MFD 显示的完赛后燃油富余偏低（{fuel_surplus:+.1f} 圈）。优先使用稀混合并减少无效的全油门滑动；"
+                              "若仍不足以完赛，调整驾驶节奏与目标，把能省下的油稳出来。")
+                else:
+                    advice = "燃油可用圈数偏紧，优先使用稀混合并减少无效的全油门滑动；若仍不足以完赛，调整驾驶节奏与目标。"
             elif any(k in low for k in ("策略", "进站窗口", "出站", "交通")):
                 gb, ga = t.get("gap_behind_s"), t.get("gap_ahead_s")
                 around = ""
@@ -1053,12 +1059,32 @@ class EngineerService:
             elif gear == "standard":
                 text = f"演示模式：{label}。{advice}当前第 {lap} 圈，位置 P{pos}。"
             else:
-                extra = f"你的 {tyre} 已使用 {age} 圈" + (f"，燃油估算可跑 {fuel} 圈" if fuel is not None else "") + "。"
+                if fuel_surplus is not None:
+                    fuel_note = f"，正赛燃油在跑完全程后富余 {fuel_surplus:+.1f} 圈"
+                elif fuel_available is not None:
+                    fuel_note = f"，MFD 显示剩余燃油还能跑 {fuel_available:.1f} 圈"
+                else:
+                    fuel_note = ""
+                extra = f"你的 {tyre} 已使用 {age} 圈{fuel_note}。"
                 text = f"演示模式：{label}。{extra}{advice}先观察接下来一圈的圈速和差距变化，再做最终决定；这是本地演示建议，不是真实大模型分析。"
         else:
             q = (user_text or "").strip()
             if any(k in q for k in ("燃油", "省油", "油耗")):
-                text = f"演示模式：剩余燃油约 {t.get('fuel_kg') if t.get('fuel_kg') is not None else '未知'} kg，MFD 估算可跑 {t.get('fuel_laps') if t.get('fuel_laps') is not None else '未知'} 圈。用稀混合、滑行并减少无效全油门来省油，余量不足时再相应收紧节奏和完赛目标。"
+                kg_txt = t.get("fuel_kg") if t.get("fuel_kg") is not None else "未知"
+                if mode == "race":
+                    if fuel_surplus is None:
+                        text = f"演示模式：当前油箱约 {kg_txt} kg，但正赛燃油富余额不可用，不能把它当余量极少来猜；先按当前驾驶节奏推进。"
+                    elif fuel_surplus >= 0.4:
+                        text = (f"演示模式：当前油箱约 {kg_txt} kg。正赛 MFD 显示完赛后燃油富余 {fuel_surplus:+.1f} 圈，"
+                                f"这是富余额不是总剩余圈数；按当前油量预计还能跑约 {fuel_available if fuel_available is not None else '未知'} 圈，余量健康，正常跑即可，不需要刻意省油。")
+                    else:
+                        text = (f"演示模式：当前油箱约 {kg_txt} kg。正赛 MFD 显示完赛后燃油富余 {fuel_surplus:+.1f} 圈（负数为缺口），"
+                                "余量偏紧；优先用稀混合、滑行并减少无效全油门来省油，同时相应收紧节奏和完赛目标。")
+                elif fuel_remaining is not None:
+                    text = (f"演示模式：当前油箱约 {kg_txt} kg。排位/练习模式 MFD 显示剩余燃油还能跑 {fuel_remaining:.1f} 圈，"
+                            "这是当前阶段的剩余可跑圈数，按本次出场规划即可，不套用正赛省油策略。")
+                else:
+                    text = f"演示模式：当前油箱约 {kg_txt} kg，MFD 剩余可跑圈数不可用。"
             elif any(k in q for k in ("轮胎", "胎", "抓地", "磨损")):
                 text = f"演示模式：当前{t.get('tyre') or '未知轮胎'}，胎龄 {t.get('tyre_age') if t.get('tyre_age') is not None else '?'} 圈，最大磨损约 {t.get('tyre_wear_pct') if t.get('tyre_wear_pct') is not None else '?'}%。先管理滑动与重刹；若胎耗继续快速上升且已到进站窗口，优先考虑进站。"
             elif any(k in q for k in ("出站", "交通")):

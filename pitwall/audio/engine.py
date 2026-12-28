@@ -297,7 +297,9 @@ class AudioEngine:
     def _init_asr(self) -> None:
         try:
             from .asr import LocalASR
-            lang = str(self.config.get("asr_language") or "zh")
+            # auto (default) lets Whisper detect the spoken language and
+            # transcribe verbatim: English stays English, Chinese stays Chinese.
+            lang = str(self.config.get("asr_language") or "auto")
             # 不传 initial_prompt：Whisper 在按键误触/静音/低噪声短音频上会把提示词
             # 原样复述成转写（如“车手用简体中文提问”），随后被当作玩家提问发给 AI。
             # 领域缩写由模型本身识别；宁可不做提示词偏置，也不让提示词污染对话。
@@ -1210,7 +1212,10 @@ class AudioEngine:
         wav_bytes = buf.getvalue()
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         files = {"file": ("utterance.wav", wav_bytes, "audio/wav")}
-        data = {"model": model, "language": str(self.config.get("asr_language") or "zh")[:2] if self.config.get("asr_language") != "auto" else "zh"}
+        data = {"model": model}
+        asr_lang = str(self.config.get("asr_language") or "auto").strip().lower()
+        if asr_lang not in {"", "auto", "none", "null"}:
+            data["language"] = asr_lang[:2]
         timeout = httpx.Timeout(25.0, connect=8.0)
         try:
             with httpx.Client(timeout=timeout) as client:

@@ -133,7 +133,7 @@ def test_mock_fuel_guidance_never_recommends_refuelling(tmp_path: Path) -> None:
         service = EngineerService(config, state, mock=True)
         await service.start()
         try:
-            for pkt in full_packets(fuel_laps=5.0, lap=52, total_laps=58):
+            for pkt in full_packets(fuel_laps=-2.0, lap=52, total_laps=58):
                 await service.on_parsed_packet(pkt)
             await asyncio.sleep(0.5)  # let the periodic strategy evaluator run
             for trig in state.poll_triggers():
@@ -143,6 +143,7 @@ def test_mock_fuel_guidance_never_recommends_refuelling(tmp_path: Path) -> None:
             detail = str(fuel_triggers[0]["detail"])
             assert "加油" not in detail and "补油" not in detail and "规则" in detail and "不要向车手复述" in detail
             assert "节省燃油" in detail and "收紧完赛目标" in detail
+            assert "完赛后燃油富余 -2.0 圈" in detail and "不是当前剩余可跑总圈数" in detail
             await service.submit_text("燃油还够吗？请给策略。", source="text")
             for _ in range(250):
                 if service._current_task is None:

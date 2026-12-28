@@ -142,7 +142,12 @@ def test_snapshot_normalizes_telemetry_and_restrictions() -> None:
     assert t["tyre"] == "C4（标注中性胎）"
     assert t["tyre_age"] == 8
     assert t["fuel_kg"] == pytest.approx(42.0)
-    assert t["fuel_laps"] == pytest.approx(18.0)
+    # Race MFD value is laps of fuel surplus AFTER the full race distance.
+    assert t["fuel_surplus_laps"] == pytest.approx(18.0)
+    assert t["fuel_laps_remaining"] is None
+    assert t["fuel_data_basis"] == "race_surplus_after_finish"
+    # Laps left including current lap (58-10+1=49) + +18.0 laps surplus.
+    assert t["fuel_laps_available"] == pytest.approx(67.0) and t["fuel_laps"] == pytest.approx(67.0)
     assert t["ers_pct"] == pytest.approx(70.0)
     assert t["player"]["name"] == "Player One"
     assert t["tyre_wear_pct"] == pytest.approx(59.0)
@@ -167,7 +172,7 @@ def test_session_reset_drops_old_race() -> None:
 def test_event_and_periodic_triggers() -> None:
     state = RaceState()
     now = 2000.0
-    initial = feed(state, full_packets(fuel_laps=45.0), now)
+    initial = feed(state, full_packets(fuel_laps=-0.5), now)
     assert any(t["key"].startswith("fuel_margin") for t in initial)
     events = [
         wrap(3, {"event_code": "SCAR", "event_name": "Safety Car", "details": {"safetyCarType": 1, "eventType": 0}}),
@@ -185,7 +190,7 @@ def test_event_and_periodic_triggers() -> None:
 def test_fuel_tyre_and_pit_triggers() -> None:
     state = RaceState()
     now = 3000.0
-    ts = feed(state, full_packets(fuel_laps=5.0, wear=61.0, lap=52, total_laps=58), now=now)
+    ts = feed(state, full_packets(fuel_laps=-2.0, wear=61.0, lap=52, total_laps=58), now=now)
     assert any(t["key"].startswith("fuel_margin") for t in ts)
     assert "tyre_wear_52" in [t["key"] for t in ts]
     # Pit entry/exit transition.
@@ -203,6 +208,7 @@ def test_context_is_grounded_compact_and_has_gear() -> None:
     text = build_race_context(snap, gear="concise")
     assert "<race_state>" in text and "C4（标注中性胎）" in text
     assert "回答档位：精简" in text and "42.0 kg" in text
+    assert "正赛口径" in text and "完赛后富余 +18.0 圈" in text and "不是当前剩余可跑总圈数" in text
     assert len(text) < 9000  # bounded for low latency / token cost
     msgs = build_messages(system_prompt="测试角色", snapshot=snap, gear="standard", history=[{"role": "user", "content": "之前的问题"}, {"role": "assistant", "content": "之前的回答"}], user_text="现在轮胎怎么样？")
     assert msgs[0] == {"role": "system", "content": "测试角色"}
@@ -269,10 +275,10 @@ def test_service_proactive_and_barge_in(cfg: Config) -> None:
         await service.start()
         try:
             now = time.time()
-            for pkt in full_packets(fuel_laps=45.0):
+            for pkt in full_packets(fuel_laps=-0.5):
                 state.apply(pkt, received_at=now)
             # The service records triggers from the live stream; let its background tick run.
-            for pkt in full_packets(fuel_laps=45.0):
+            for pkt in full_packets(fuel_laps=-0.5):
                 await service.on_parsed_packet(pkt)
             for _ in range(250):
                 if any(m.get("kind") == "proactive" and not m.get("pending") for m in service.messages):
