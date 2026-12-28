@@ -78,6 +78,7 @@ DEFAULTS: dict[str, Any] = {
     "tts_volume": 0.9,
     "tts_enabled": True,
     "radio_chime_enabled": True,
+    "pause_music_on_mic": True,
     "radio_chime_volume": 0.72,
     "telemetry_online_cue_enabled": True,
     "asr_model": str(WHISPER_DIR),

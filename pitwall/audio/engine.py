@@ -31,6 +31,7 @@ import numpy as np
 from ..config import AUDIO_CACHE_DIR, Config, normalize_key_name
 from ..gamepad import gamepad_button_label, normalize_gamepad_button, telemetry_button_pressed
 from . import chime, online_chime
+from .music_ducker import SystemMusicController
 
 try:  # Keep the module importable for headless unit tests.
     import sounddevice as sd
@@ -148,6 +149,7 @@ class AudioEngine:
         self._telemetry_gamepad_mask = 0
         self._telemetry_gamepad_pressed = False
         self._telemetry_gamepad_seen_at: float | None = None
+        self._music_ducker = SystemMusicController()
         self._ptt_collecting = False
         self._ptt_buffer = bytearray()
         self._ptt_record_after = 0.0
@@ -184,6 +186,8 @@ class AudioEngine:
         self._asr_thread = threading.Thread(target=self._asr_loop, name="gm-asr", daemon=True)
         self._asr_thread.start()
         self._start_hotkeys()
+        if self.config.get("pause_music_on_mic", True):
+            self._music_ducker.start()
         if self.config.get("mic_mode") == "always_on":
             self._open_input_stream("always_on")
         self._engine_state = "ready"
@@ -195,6 +199,7 @@ class AudioEngine:
         self._close_hotkeys()
         with self._stream_lock:
             self._stop_input_stream()
+        self._music_ducker.close()
         self._cancel_seq += 1
         self._cue_seq += 1
         try:
@@ -552,6 +557,7 @@ class AudioEngine:
                 if start and not getattr(self._stream, "active", False):
                     with contextlib.suppress(Exception):
                         self._stream.start()
+                        self._pause_music_for_mic()
                 return
             self._stop_input_stream()
             device = self._resolve_input_device()
@@ -582,6 +588,23 @@ class AudioEngine:
                     self._stream_mode = None
                     self._last_error = f"无法打开输入设备：{self._short_error(second)}"
                     raise second
+            self._pause_music_for_mic()
+
+    def _pause_music_for_mic(self) -> None:
+        if not self.config.get("pause_music_on_mic", True):
+            return
+        try:
+            self._music_ducker.pause_for_mic()
+        except Exception:
+            pass
+
+    def _resume_music_for_mic(self) -> None:
+        if not self.config.get("pause_music_on_mic", True):
+            return
+        try:
+            self._music_ducker.resume_for_mic()
+        except Exception:
+            pass
 
     def _stop_input_stream(self) -> None:
         with self._stream_lock:
@@ -592,6 +615,9 @@ class AudioEngine:
                 stream.stop()
             with contextlib.suppress(Exception):
                 stream.close()
+            # Capture stream closed => microphone no longer in use: resume only
+            # the external media sessions that we paused when it opened.
+            self._resume_music_for_mic()
         # Clear stale always-on frames so a new hold/mode never transcribes old audio.
         while True:
             try:
@@ -1162,6 +1188,13 @@ class AudioEngine:
         if "ptt_gamepad_button" in changed:
             self._telemetry_gamepad_pressed = False
             self.ptt_release("gamepad")
+        if "pause_music_on_mic" in changed:
+            if self.config.get("pause_music_on_mic", True):
+                self._music_ducker.start()
+                if self._stream is not None:
+                    self._music_ducker.pause_for_mic()
+            else:
+                self._music_ducker.resume_for_mic()
         if input_changed or mode_changed:
             # Release any stale hold state before changing capture mode/device.
             self._ptt_active = False
@@ -1220,5 +1253,9 @@ class AudioEngine:
                 "binding_label": gamepad_button_label(self.config.get("ptt_gamepad_button") or ""),
                 "pressed": bool(self._telemetry_gamepad_pressed),
                 "last_mask": self._telemetry_gamepad_mask,
+            },
+            "music_ducking": {
+                "enabled": bool(self.config.get("pause_music_on_mic", True)),
+                **self._music_ducker.status(),
             },
         }
