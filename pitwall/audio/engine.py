@@ -738,7 +738,7 @@ class AudioEngine:
             kind = item[0]
             if kind == "stop":
                 kept.append(item)
-            elif kind in {"chime", "chime_preview"}:
+            elif kind in {"chime", "chime_preview", "tts_notice"}:
                 if keep_cues:
                     kept.append(item)
             # tts, tts_preview and clip_pcm are discarded.
@@ -840,6 +840,35 @@ class AudioEngine:
             return {"ok": True, "message": "遥测上线提示音试听已开始" if slot == "telemetry_online" else "无线电提示音试听已开始"}
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "message": f"提示音播放失败：{exc}"}
+
+    def enqueue_strategy_saved_chime(self) -> bool:
+        """Queue a local confirmation tone for a locked strategy save (no API)."""
+        if self._closing:
+            return False
+        try:
+            self._enqueue_cue("close")
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def enqueue_notice(self, text: str) -> dict[str, Any]:
+        """Speak a deterministic local notice (e.g. strategy conflict TTS).
+
+        Independent of AI pause/API state and kept when AI speech is cancelled;
+        never uses a remote model. Still interruptible by PTT/barge-in.
+        """
+        if self._closing:
+            return {"ok": False, "message": "音频引擎已关闭"}
+        if self._tts is None or not self._tts_available:
+            return {"ok": False, "message": f"本地语音不可用：{self._tts_info}"}
+        clean = " ".join(str(text or "").split())
+        if not clean:
+            return {"ok": False, "message": "提示内容为空"}
+        try:
+            self._play_q.put_nowait(("tts_notice", clean[:300], self._cancel_seq))
+            return {"ok": True, "message": "已提交本地语音提示"}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "message": f"本地语音提示失败：{self._short_error(exc)}"}
 
     def preview_tts(self, text: str, profile_id: str | None = None) -> dict[str, Any]:
         if not self._tts_available or self._tts is None:
@@ -962,6 +991,28 @@ class AudioEngine:
                     pcm, sr = _wav_to_float_mono(wav_bytes)
                     self._speech_audio_started()
                     self._current_kind = "tts_preview"
+                    try:
+                        self._play_pcm(
+                            pcm, sr,
+                            lambda: seq == self._cancel_seq and not self._ptt_active and not self._closing,
+                            gain=max(0.0, min(1.0, float(self.config.get("tts_volume") or 0.9))),
+                        )
+                    finally:
+                        self._speech_audio_finished()
+                    self._current_kind = None
+                elif kind == "tts_notice":
+                    seq = self._cancel_seq
+                    if self._tts is None or not self._tts_available or seq != self._cancel_seq or self._ptt_active:
+                        continue
+                    try:
+                        wav_bytes = self._tts.synthesize(str(payload), rate=float(self.config.get("tts_rate") or 1.0))
+                    except TypeError:
+                        wav_bytes = self._tts.synthesize(str(payload))
+                    if seq != self._cancel_seq or self._ptt_active:
+                        continue
+                    pcm, sr = _wav_to_float_mono(wav_bytes)
+                    self._speech_audio_started()
+                    self._current_kind = "tts_notice"
                     try:
                         self._play_pcm(
                             pcm, sr,

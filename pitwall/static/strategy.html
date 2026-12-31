@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0B0E0F">
+  <title>比赛策略 · GRIDMIND</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='7' fill='%23FF5A1F'/%3E%3Cpath d='M26 12.5A10 10 0 1 0 28.5 20v-2.2h-8.4' fill='none' stroke='%23101314' stroke-width='3.6'/%3E%3Ccircle cx='29' cy='8' r='2.3' fill='%23BDF03A'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/strategy.css">
+  <script src="/strategy.js" defer></script>
+</head>
+<body>
+<!--
+  GRIDMIND · 比赛策略 / PRE-RACE BRIEFING（pitwall/static/strategy.html）
+  ────────────────────────────────────────────────────────────────────────────
+  石墨黑工作台 + 暖白文字 + 信号橙主操作；色条使用轮胎配色（SOFT 红 / MEDIUM 黄 /
+  HARD 白 / INTERMEDIATE 绿 / WET 蓝），进站边界是独立可聚焦的亮蓝短竖线标记。
+  所有动态内容由 /strategy.js 用 createElement + textContent 构建，不使用 innerHTML；
+  不调用模型、不播音频、不引用外部 CDN/字体/图片；页面仅读写同源 /api/strategy* 路由。
+  结构：顶栏（返回 / 标题 / 来源与当前计划）→ 横幅（冲突 / 修订 / 操作错误）→
+        工作台（总圈数牌与操作条 → Plan A–D 卡片 → 图例）→ 遮罩层（等待正赛 / 强制设置输入）。
+-->
+<div class="strategy-app" id="strategyApp">
+  <div class="bg-layer" aria-hidden="true"></div>
+
+  <!-- ══════════ 顶栏 ══════════ -->
+  <header class="strat-top">
+    <a class="back-link" id="backToConsole" href="/" title="返回实时赛控台">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H6M11.5 6 6 12l5.5 6"/></svg>
+      <span>返回赛控台</span>
+    </a>
+    <div class="strat-brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 36 36"><rect x="1" y="1" width="34" height="34" rx="7" fill="#FF5A1F"/><path d="M25.8 12.3A10 10 0 1 0 28.4 20.2v-2.4h-8.6" fill="none" stroke="#111516" stroke-width="3.7" stroke-linecap="square"/><rect x="21" y="16.1" width="10.5" height="2.9" fill="#111516"/><circle cx="29.6" cy="7.6" r="2.2" fill="#BDF03A"/></svg>
+      </span>
+      <div class="brand-copy">
+        <span class="eyebrow">GRIDMIND · RACE STRATEGY ROOM</span>
+        <h1>比赛策略 <span>/ PRE-RACE BRIEFING</span></h1>
+      </div>
+    </div>
+    <div class="strat-top-right">
+      <span class="src-chip src-chip--covered" id="srcChip" title="当前策略场景的来源"><span class="src-dot" aria-hidden="true"></span><span id="srcText">正在读取…</span></span>
+      <span class="active-chip" id="activeChip" hidden></span>
+    </div>
+  </header>
+
+  <!-- ══════════ 启动 / 加载失败态 ══════════ -->
+  <div class="boot-state" id="bootState" role="status" aria-live="polite"></div>
+
+  <!-- ══════════ 舞台 ══════════ -->
+  <div class="stage" id="stage" hidden>
+    <section class="banner-host" id="bannerHost" aria-label="策略提示"></section>
+    <main class="workbench" id="workbench" aria-label="比赛策略工作台">
+      <div class="wb-top" id="wbTop"></div>
+      <div class="board" id="board">
+        <div class="plans" id="plansHost"></div>
+      </div>
+      <div class="wb-foot" id="wbFoot"></div>
+      <div class="cover-layer" id="coverLayer" hidden></div>
+    </main>
+  </div>
+
+  <footer class="strat-foot">
+    <span class="foot-brand">GRIDMIND · 赛前策略会议</span>
+    <span class="foot-meta">只有“保存并锁定”后的策略才对 AI 生效 · 草稿只保存在本机 · 本页不调用模型、不播放音频</span>
+  </footer>
+</div>
+
+<!-- 轻量提示（保存成功 / 进入修订等） -->
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<noscript>
+  <div class="noscript">比赛策略页面需要启用 JavaScript 才能使用。</div>
+</noscript>
+</body>
+</html>

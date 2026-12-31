@@ -14,6 +14,63 @@ from typing import Any, Awaitable, Callable
 
 LOG = logging.getLogger("gridmind")
 
+# Lightweight fallback for the rare LLM that still opens an unsolicited,
+# telemetry-triggered bulletin with a driver-acknowledgement ("Copy, mate",
+# "Roger that", "收到/明白"). Only ever applied to the first spoken piece of a
+# model-generated proactive turn, never to a reply to actual driver speech.
+_PROACTIVE_ACK_OPENER = re.compile(
+    r"^\s*(?:(?:copy(?:\s+that)?|roger(?:\s+that)?|received|understood|10-4|got it|收到(?:了)?|明白(?:了)?|了解(?:了)?)"
+    r"(?:\s*[,，]\s*(?:mate|buddy|matey|chief))?"
+    r"(?:\s*[,，.。!！:：、—\-]+\s*|\s+))",
+    re.IGNORECASE,
+)
+
+
+def _strip_proactive_ack(text: str) -> str:
+    """Drop a leading Copy/Roger/收到-style acknowledgement; keep the substance."""
+    original = str(text or "")
+    match = _PROACTIVE_ACK_OPENER.match(original)
+    if not match:
+        return original
+    rest = original[match.end():].lstrip()
+    if rest and "a" <= rest[0].lower() <= "z":
+        rest = rest[0].upper() + rest[1:]
+    return rest
+
+
+_CONTINUATION_PREFIXES = {"zh": "另外，", "en": "Also, "}
+
+
+def _continuation_prefix(language: str) -> str:
+    return _CONTINUATION_PREFIXES.get(language, _CONTINUATION_PREFIXES["en"])
+
+
+def _direct_script_key(trigger: dict[str, Any] | None) -> str | None:
+    """Map a deterministic direct trigger to its independent switch key."""
+    if not isinstance(trigger, dict) or not trigger.get("direct"):
+        return None
+    code = str(trigger.get("code") or "").upper()
+    if code == "SECTOR":
+        return "qualifying_sectors"
+    if code == "Q3RANK":
+        return "q3_order"
+    if code == "POSITION":
+        return "position_drop"
+    return None
+
+
+# F1 25 standard m_trackId -> circuit name. Unknown/new IDs stay unnamed rather
+# than guessing; history falls back to showing the raw track ID.
+_TRACK_NAMES: dict[int, str] = {
+    0: "墨尔本阿尔伯特公园赛道", 1: "上海国际赛车场", 2: "巴林萨基尔赛道", 3: "巴塞罗那-加泰罗尼亚赛道",
+    4: "摩纳哥蒙特卡洛赛道", 5: "蒙特利尔吉尔斯·维伦纽夫赛道", 6: "施皮尔贝格红牛环", 7: "银石赛道",
+    8: "霍根海姆赛道", 9: "布达佩斯亨格罗宁赛道", 10: "斯帕-弗朗科尔尚赛道", 11: "蒙扎国家赛车场",
+    12: "新加坡滨海湾街道赛道", 13: "铃鹿赛道", 14: "阿布扎比亚斯码头赛道", 15: "奥斯汀美洲赛道",
+    16: "圣保罗英特拉格斯赛道", 17: "巴库城市赛道", 18: "索契奥林匹克公园赛道", 19: "赞德沃特赛道",
+    20: "伊莫拉恩佐与迪诺·法拉利赛道", 21: "波尔蒂芒阿尔加维赛道", 22: "吉达滨海街道赛道",
+    23: "卢赛尔国际赛道", 24: "迈阿密国际赛车场", 25: "拉斯维加斯大道赛道",
+}
+
 from . import __version__
 from .ai.client import (
     CONNECTION_PROBE,
@@ -26,10 +83,19 @@ from .ai.client import (
 from . import gp_voice
 from . import radio_voice
 from .ai.context import build_messages, build_race_context
+from .ai.control import (
+    CONTROL_PREFIX,
+    SCRIPT_CONFIG_KEYS,
+    SCRIPT_LABELS,
+    ControlProtocolError,
+    control_aware_events,
+    parse_control_text,
+)
 from .ai.prompt import DEFAULT_SYSTEM_PROMPT
 from .ai.rules import RULES_KNOWLEDGE_2025, sanitize_response
 from .config import Config, GEAR_CONFIG, MASK
 from .driver_names import redact_original_driver_names
+from .history import ConversationStore
 from .ferrari_circus import (
     PIT_TRAP_FALLBACKS,
     FerrariCircus,
@@ -120,12 +186,21 @@ class EngineerService:
         broadcast: Notify | None = None,
         audio: Any = None,
         mock: bool = False,
+        history_store: ConversationStore | None = None,
+        strategy_store: Any | None = None,
     ) -> None:
         self.config = config
         self.state = state
         self._broadcast_cb = broadcast or (lambda: None)
         self.audio = audio
         self.mock = bool(mock or os.environ.get("GRIDMIND_MOCK_AI") == "1")
+        self.history_store = history_store
+        self.strategy_store = strategy_store
+        self._strategy_save_announce_pending = False
+        self._history_active_id: str | None = None
+        self._history_last_sync = 0.0
+        self._history_observed_uid: str | None = None
+        self._history_reset_scheduled = False
         self._loop: asyncio.AbstractEventLoop | None = None
         self._closing = False
         self.messages: list[dict[str, Any]] = []
@@ -133,6 +208,10 @@ class EngineerService:
         self.suggestions: list[dict[str, Any]] = []
         self._pending_triggers: deque[dict[str, Any]] = deque(maxlen=16)
         self._direct_pending: deque[dict[str, Any]] = deque(maxlen=24)
+        self._active_direct_item: dict[str, Any] | None = None
+        self._reply_continuation_due = False
+        self._reply_continuation_at = 0.0
+        self._player_priority_at = 0.0
         self._trigger_ids_seen: set[str] = set()
         self._generation = 0
         self._current_task: asyncio.Task[Any] | None = None
@@ -166,7 +245,7 @@ class EngineerService:
         self.on_config_changed: Callable[[dict[str, Any]], Any] | None = None
         self.career_context_provider: Callable[[], str] | None = None
         self.on_trigger_event: Callable[[dict[str, Any]], Any] | None = None
-        self._seed_messages()
+        self._restore_or_seed_messages()
 
     async def start(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -191,6 +270,79 @@ class EngineerService:
             "created_at": time.time(), "gear": self.config.get("gear"),
             "meta": {"trigger": None, "latency_ms": None},
         }]
+
+    def _restore_or_seed_messages(self) -> None:
+        """Restore the persisted active draft on startup; exit/refresh never archives."""
+        if self.history_store is not None:
+            try:
+                active = self.history_store.restore_active()
+            except Exception:
+                LOG.exception("恢复当前历史会话草稿失败，将使用欢迎消息")
+                active = None
+            if isinstance(active, dict):
+                self._history_active_id = str(active.get("id") or "") or None
+                restored: list[dict[str, Any]] = []
+                for raw in active.get("messages") or []:
+                    if not isinstance(raw, dict):
+                        continue
+                    msg = dict(raw)
+                    if msg.get("pending") or msg.get("interrupted"):
+                        msg["pending"] = False
+                        msg["interrupted"] = True
+                        if not msg.get("text"):
+                            continue
+                        msg["text"] = str(msg["text"])
+                    if not msg.get("text"):
+                        continue
+                    msg.setdefault("gear", self.config.get("gear") or "standard")
+                    msg.setdefault("meta", {})
+                    restored.append(msg)
+                if restored:
+                    self.messages = restored
+                    return
+        self._seed_messages()
+
+    # ------------------------------------------------------- conversation history
+    def _history_append(self, msg: dict[str, Any]) -> None:
+        if self.history_store is None or not isinstance(msg, dict):
+            return
+        try:
+            self.history_store.append_message(msg)
+            self._history_last_sync = time.monotonic()
+            active = self.history_store.snapshot_active()
+            if isinstance(active, dict) and active.get("id"):
+                self._history_active_id = str(active["id"])
+        except Exception:
+            LOG.exception("写入历史会话消息失败")
+
+    def _history_sync(self, msg: dict[str, Any] | None, *, force: bool = True) -> None:
+        if self.history_store is None or not isinstance(msg, dict) or not msg.get("id"):
+            return
+        try:
+            if msg.get("hidden_from_player"):
+                self.history_store.update_message(str(msg["id"]), hidden_from_player=True)
+                return
+            now = time.monotonic()
+            if not force and now - self._history_last_sync < 0.45:
+                return
+            self._history_last_sync = now
+            self.history_store.update_message(
+                str(msg["id"]),
+                text=str(msg.get("text") or ""),
+                pending=bool(msg.get("pending", False)),
+                interrupted=bool(msg.get("interrupted", False)),
+                meta=dict(msg.get("meta") or {}),
+            )
+        except Exception:
+            LOG.exception("同步历史会话消息失败")
+
+    def _history_remove(self, msg_id: str | None) -> None:
+        if self.history_store is None or not msg_id:
+            return
+        try:
+            self.history_store.update_message(str(msg_id), hidden_from_player=True)
+        except Exception:
+            LOG.exception("移除历史会话占位消息失败")
 
     # --------------------------------------------------------------- callbacks
     def bind_audio(self, audio: Any) -> None:
@@ -228,6 +380,198 @@ class EngineerService:
             localized["detail"] = detail_en
         return localized
 
+    # ----------------------------------------------------- hidden control protocol
+    def _script_enabled(self, script: str) -> bool:
+        config_key = SCRIPT_CONFIG_KEYS.get(script)
+        return bool(self.config.get(config_key, True)) if config_key else False
+
+    def _purge_direct_script(self, script: str) -> None:
+        """Drop queued/current fixed script items belonging to one switch."""
+        self._direct_pending = deque(
+            (t for t in self._direct_pending if _direct_script_key(t) != script),
+            maxlen=self._direct_pending.maxlen,
+        )
+        if self._active_direct_item is not None and _direct_script_key(self._active_direct_item) == script:
+            self._active_direct_item = None
+
+    def _saved_strategy_snapshot(self) -> dict[str, Any] | None:
+        """Return a private snapshot only when a locked strategy exists (never drafts)."""
+        store = getattr(self, "strategy_store", None)
+        if store is None:
+            return None
+        try:
+            snap = store.snapshot()
+        except Exception:
+            return None
+        if not isinstance(snap, dict):
+            return None
+        saved = snap.get("saved")
+        if not isinstance(saved, dict) or not saved.get("locked"):
+            return None
+        return snap
+
+    @staticmethod
+    def _format_strategy_plan(plan: dict[str, Any], total_laps: int) -> str:
+        compounds = [str(c) for c in (plan.get("compounds") or [])]
+        pit_laps = [int(x) for x in (plan.get("pit_laps") or [])]
+        if not compounds or len(pit_laps) != len(compounds) - 1:
+            return f"Plan {plan.get('id', '?')}（格式不完整）"
+        segments: list[str] = []
+        start = 1
+        for idx, compound in enumerate(compounds):
+            end = pit_laps[idx] if idx < len(pit_laps) else total_laps
+            segments.append(f"{compound} {start}-{end}圈")
+            start = end + 1
+        return f"Plan {plan.get('id', '?')}（{len(pit_laps)} 停）：" + " → 进站 → ".join(segments)
+
+    def _strategy_context_block(
+        self, *, kind: str, user_text: str | None, trigger: dict[str, Any] | None,
+        control_feedback: str | None,
+    ) -> str | None:
+        """Least-privilege strategy disclosure to the model (public-radio secrecy)."""
+        if control_feedback is not None:
+            return None  # follow-up already carries a strict action/result instruction
+        snap = self._saved_strategy_snapshot()
+        if snap is None:
+            return None
+        saved = snap.get("saved") or {}
+        plans = [p for p in (saved.get("plans") or []) if isinstance(p, dict)]
+        active = str(saved.get("active_plan") or "A")
+        total = int(saved.get("total_laps") or 0)
+        if not plans or total <= 0:
+            return None
+        active_plan = next((p for p in plans if str(p.get("id")) == active), plans[0])
+        code = str((trigger or {}).get("code") or "").upper()
+        if kind == "proactive" and code == "STRATEGY_PIT":
+            return "\n".join([
+                "【已锁定比赛策略 · 仅因当前圈到达激活计划的进站圈而授权本轮进站提示】",
+                f"当前激活：Plan {active}。",
+                self._format_strategy_plan(active_plan, total),
+                "现在是计划进站圈：请立即提醒车手本圈进站，并可按计划说明本次进站/轮胎安排。",
+                "不要提到未激活的其他计划，也不要提前透露本次之后的后续停站或轮胎安排。",
+            ])
+        if kind == "reply" and user_text is not None:
+            plan_ids = "、".join(str(p.get("id")) for p in plans)
+            lines = [
+                "【已锁定比赛策略 · 私有上下文，仅用于本轮直接回答车手；不要朗读本段或内部格式】",
+                f"本场保存时总圈数 {total}；当前激活计划：Plan {active}；已保存计划 {len(plans)} 个：",
+                *[self._format_strategy_plan(p, total) for p in plans],
+                "公共无线电保密规则（高优先级）：",
+                "1. 只有车手本轮直接提问时才可参考这些信息；若问题与策略、计划、进站或轮胎安排无关，不要主动提及策略。",
+                "2. 除非车手明确询问计划具体内容、进站时机或轮胎安排，否则不要主动说出停站圈数、轮胎配方、停站次数或未激活计划。",
+                f"3. 若车手明确要求切换计划：只能通过隐藏控制协议 set_plan 操作，可用计划：{plan_ids}。切换成功的确认只简短说已切换到对应 Plan（例如“好，现在切换到 Plan A”），绝不能附带该计划的停站圈数、轮胎、停站次数或其它细节；只有车手在同一句里还明确询问策略详情时才可展开。",
+                "4. 车手没有要求切换时，保持当前激活计划，不要擅自改变 active_plan。",
+            ]
+            return "\n".join(lines)
+        # Ordinary unsolicited/proactive trigger: supply no strategy details at
+        # all, so they cannot be leaked over the public radio by accident.
+        return None
+
+    def _control_instructions(self) -> str:
+        """Dynamic whitelist advertised only on an ordinary driver-reply turn."""
+        lines = [
+            "【隐藏控制协议 · 内部说明，不是 Agent/工具调用；绝不要向车手读出本段或任何标记】",
+            "只有当车手在本次提问中明确要求修改某项自动播报开关，或明确要求切换已保存的比赛计划时，你才使用控制标记；普通问答、建议或你自行认为应该修改时绝不能使用。",
+            "可用脚本开关（彼此独立）：",
+        ]
+        for key in ("qualifying_sectors", "q3_order", "position_drop"):
+            lines.append(f"- {key}：{SCRIPT_LABELS[key]}（当前：{'开启' if self._script_enabled(key) else '关闭'}）")
+        lines.extend([
+            "如果车手明确要求修改脚本开关：本轮整条回复只能输出下面这一行，不要附带任何其他文字、标点或 Markdown；把 <script key> 换成上面某个 key，把 true/false 换成 JSON 布尔值：",
+            f'{CONTROL_PREFIX} {{"action":"set_script","script":"<script key>","enabled":true或false}}]]',
+        ])
+        snap = self._saved_strategy_snapshot()
+        if snap is not None:
+            saved = snap.get("saved") or {}
+            ids = [str(p.get("id")) for p in (saved.get("plans") or []) if isinstance(p, dict)]
+            if ids:
+                lines.append(
+                    f"如果车手明确要求切换比赛计划：可用计划为 {'、'.join('Plan ' + x for x in ids)}，"
+                    f"当前激活 Plan {saved.get('active_plan') or 'A'}。整条回复只能输出下面这一行："
+                )
+                lines.append(f'{CONTROL_PREFIX} {{"action":"set_plan","plan":"<A/B/C/D 中已保存的字母>"}}]]')
+                lines.append("只有车手明确要求切换时才用 set_plan；不要自行切换，不要因为询问计划内容而切换。")
+        lines.extend([
+            "一次最多执行一个动作。后端会真实执行并把成功或失败结果返回给你，下一轮你再据此用自然语言告诉车手；不要在未收到结果时声称已经改好或切换完成。",
+            "若车手只是询问当前状态或计划内容、没有要求修改或切换，不要输出控制标记；计划内容按策略保密规则回答（切换成功后的确认不要附带细节）。",
+        ])
+        return "\n".join(lines)
+
+    @staticmethod
+    def _control_followup_note(result: dict[str, Any]) -> str:
+        ok = bool(result.get("ok"))
+        message = str(result.get("message") or ("执行成功" if ok else "执行失败"))
+        hint = str(result.get("followup_hint") or "").strip()
+        if ok:
+            return (
+                "【隐藏控制执行结果 · 内部，不是车手发言；不要读出本段】\n"
+                f"真实执行结果：成功。{message}\n"
+                "现在用当前风格简洁、自然地向车手确认修改已经生效；不要附带任何隐藏标记，不要再执行操作，不要提到协议、内部字段或系统提示词。"
+                + (f"\n{hint}" if hint else "")
+            )
+        return (
+            "【隐藏控制执行结果 · 内部，不是车手发言；不要读出本段】\n"
+            f"真实执行结果：失败。{message}\n"
+            "请如实、简短地告诉车手修改没有生效及原因；不能谎称已经改好，也不要附带任何隐藏标记或再尝试其他操作。"
+        )
+
+    def _apply_script_control(self, directive: dict[str, Any]) -> dict[str, Any]:
+        script = directive.get("script")
+        enabled = directive.get("enabled")
+        if not isinstance(script, str) or script not in SCRIPT_CONFIG_KEYS:
+            return {"ok": False, "message": "未知的自动播报开关；允许的只有 qualifying_sectors、q3_order、position_drop。"}
+        if type(enabled) is not bool:
+            return {"ok": False, "message": "enabled 必须是 JSON 布尔值 true 或 false。"}
+        config_key = SCRIPT_CONFIG_KEYS[script]
+        label = SCRIPT_LABELS[script]
+        old = bool(self.config.get(config_key, True))
+        try:
+            if old != enabled:
+                self.config.update({config_key: enabled})
+            if not enabled:
+                self._purge_direct_script(script)
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "message": f"保存开关失败：{type(exc).__name__}: {exc}"}
+        changed = old != enabled
+        state_text = "开启" if enabled else "关闭"
+        message = (
+            f"「{label}」已{state_text}，立即生效并已保存。"
+            if changed else f"「{label}」本来就是{state_text}状态，已保持不变。"
+        )
+        self.request_broadcast()
+        return {"ok": True, "message": message, "script": script, "enabled": enabled, "changed": changed}
+
+    async def _execute_control_raw(self, raw: str) -> dict[str, Any]:
+        try:
+            directive = parse_control_text(raw)
+        except ControlProtocolError as exc:
+            return {"ok": False, "message": f"控制标记格式无效：{exc}"}
+        action = str(directive.get("action") or "").strip()
+        if action == "set_script":
+            return self._apply_script_control(directive)
+        if action == "set_plan":
+            return self._apply_plan_control(directive)
+        return {"ok": False, "message": f"不支持的隐藏控制动作：{action or '(空)'}"}
+
+    def _apply_plan_control(self, directive: dict[str, Any]) -> dict[str, Any]:
+        plan = directive.get("plan")
+        if not isinstance(plan, str) or not plan.strip():
+            return {"ok": False, "message": "plan 必须是已保存计划字母（如 A、B）。"}
+        store = getattr(self, "strategy_store", None)
+        if store is None:
+            return {"ok": False, "message": "比赛策略模块尚未启用，未切换任何计划。"}
+        try:
+            snap = store.set_active_plan(plan)
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "message": str(exc) or f"切换计划失败：{type(exc).__name__}"}
+        saved = snap.get("saved") if isinstance(snap, dict) else {}
+        active = str((saved or {}).get("active_plan") or plan.strip().upper())
+        self.request_broadcast()
+        return {
+            "ok": True, "message": f"当前激活计划已切换为 Plan {active}。", "plan": active,
+            "followup_hint": "只简短确认已经切换到该计划（例如“好，现在切换到 Plan A”）；绝不附带停站圈数、轮胎、进站次数、其他计划或任何策略细节，除非车手同一句还明确要求详情。",
+        }
+
     def update_udp_info(self, info: dict[str, Any]) -> None:
         self._udp_info.update(info)
 
@@ -263,6 +607,9 @@ class EngineerService:
             return self.config.public(include_devices=True, devices=self._devices()), None
         if "ai_paused" in changed:
             await self._apply_ai_pause_changed(bool(changed["ai_paused"]))
+        for script, config_key in SCRIPT_CONFIG_KEYS.items():
+            if changed.get(config_key) is False:
+                self._purge_direct_script(script)
         if any(k.startswith("llm_") for k in changed):
             self._last_error = None
         if "dialogue_style" in changed:
@@ -272,11 +619,13 @@ class EngineerService:
                 # replies or outstanding apology state for another engineer.
                 self._circus.reset()
                 self.messages = [m for m in self.messages if not m.get("hidden_from_player")]
-            self.messages.append({
+            style_notice = {
                 "id": uuid.uuid4().hex[:12], "role": "system", "kind": "info",
                 "text": f"对话风格已切换为「{st.name}」。下一轮回复与播报开始使用该风格。",
                 "created_at": time.time(), "gear": self._gear(), "meta": {"trigger": None, "latency_ms": None},
-            })
+            }
+            self.messages.append(style_notice)
+            self._history_append(style_notice)
             self._trim_messages()
         # Audio/hotkey/window watchers are synchronous; each handles its own subset.
         if self.audio is not None and hasattr(self.audio, "apply_settings"):
@@ -299,6 +648,8 @@ class EngineerService:
             # must not burst out when the user resumes later.
             self._pending_triggers.clear()
             self._direct_pending.clear()
+            self._reply_continuation_due = False
+            self._strategy_save_announce_pending = False
             for item in self.suggestions:
                 if item.get("pending"):
                     item["pending"] = False
@@ -307,22 +658,139 @@ class EngineerService:
             self._thinking = False
             self._circus_holding_speech = False
             self._last_error = None
-            self.messages.append({
+            pause_notice = {
                 "id": uuid.uuid4().hex[:12], "role": "system", "kind": "info",
                 "text": "AI 已暂停。当前回答已取消，所有模型/语音 API 与识图、风格试跑、连接测试、云端语音识别均已停用；新的提问不会发送给模型。遥测与本地数据仍然正常更新。点击顶部「恢复 AI」可继续。",
                 "created_at": time.time(), "gear": self._gear(), "meta": {"trigger": None, "latency_ms": None},
-            })
+            }
+            self.messages.append(pause_notice)
+            self._history_append(pause_notice)
             self._trim_messages()
             LOG.info("AI paused manually: all API features blocked")
         else:
-            self.messages.append({
+            self._reply_continuation_due = False
+            resume_notice = {
                 "id": uuid.uuid4().hex[:12], "role": "system", "kind": "info",
                 "text": "AI 已恢复。可以继续提问；暂停期间的旧提醒不会自动补发。",
                 "created_at": time.time(), "gear": self._gear(), "meta": {"trigger": None, "latency_ms": None},
-            })
+            }
+            self.messages.append(resume_notice)
+            self._history_append(resume_notice)
             self._trim_messages()
             LOG.info("AI resumed manually")
         self.request_broadcast()
+
+    # ------------------------------------------------------- strategy feedback
+    async def notify_strategy_saved(self, snapshot: dict[str, Any] | None = None) -> None:
+        """Called after a successful locked save: local chime always, optional AI voice."""
+        if self.audio is not None and hasattr(self.audio, "enqueue_strategy_saved_chime"):
+            try:
+                self.audio.enqueue_strategy_saved_chime()
+            except Exception:
+                LOG.exception("策略保存提示音播放失败")
+        if not bool(self.config.get("strategy_announce_on_save", False)):
+            return
+        if self.ai_paused():
+            await self.on_voice_notice("比赛策略已保存并锁定。AI 确认播报未发送：AI 当前处于暂停状态。", kind="info")
+            return
+        if not self.mock and not self.api_ready():
+            await self.on_voice_notice("比赛策略已保存并锁定。AI 确认播报未发送：模型 API 当前不可用。", kind="info")
+            return
+        self._strategy_save_announce_pending = True
+        await self._maybe_start_strategy_saved_announcement()
+
+    async def _maybe_start_strategy_saved_announcement(self) -> None:
+        if not self._strategy_save_announce_pending:
+            return
+        if not bool(self.config.get("strategy_announce_on_save", False)) or self.ai_paused() or self._closing:
+            self._strategy_save_announce_pending = False
+            return
+        if not self.mock and not self.api_ready():
+            self._strategy_save_announce_pending = False
+            await self.on_voice_notice("比赛策略已保存并锁定。AI 确认播报未发送：模型 API 当前不可用。", kind="info")
+            return
+        if self._direct_turn_busy():
+            return
+        self._strategy_save_announce_pending = False
+        trigger = {
+            "id": f"strategy_saved_{uuid.uuid4().hex[:10]}", "t": time.time(),
+            "code": "STRATEGY_SAVED", "label": "比赛策略已保存", "priority": "high", "tone": "good",
+            "detail": "车手刚刚在比赛策略页面保存并锁定了策略。只用一句简短自然的话确认已保存；严禁提及任何计划字母、停站圈数、轮胎、进站次数或其它策略内容，公开无线电需要保密。",
+        }
+        if self.mock:
+            await self._start_generation(kind="proactive", trigger=trigger, direct_text="比赛策略已经保存并锁定了。")
+        else:
+            await self._start_generation(kind="proactive", trigger=trigger)
+
+    async def announce_strategy_conflict(self, conflict: dict[str, Any]) -> None:
+        """Local (non-API) TTS + visible notice for a saved/manual vs live lap conflict."""
+        try:
+            saved = int(conflict.get("saved_total_laps"))
+            live = int(conflict.get("live_total_laps"))
+        except (TypeError, ValueError):
+            saved, live = 0, 0
+        text = (
+            f"检测到比赛圈数与已保存策略不一致：已保存策略按 {saved} 圈设置，当前正赛遥测为 {live} 圈。"
+            "现在可以进入「比赛策略」页面重新设置新的策略；如果不修改，将继续按照原本策略执行。"
+        )
+        notice = {
+            "id": uuid.uuid4().hex[:12], "role": "system", "kind": "alert", "text": text,
+            "created_at": time.time(), "gear": self._gear(), "meta": {"trigger": None, "latency_ms": None, "strategy_conflict": True},
+        }
+        self.messages.append(notice)
+        self._history_append(notice)
+        self._trim_messages()
+        self.request_broadcast()
+        if self.audio is not None and hasattr(self.audio, "enqueue_notice"):
+            try:
+                result = self.audio.enqueue_notice(text)
+                if isinstance(result, dict) and not result.get("ok"):
+                    LOG.warning("策略冲突本地 TTS 提示未播放：%s", result.get("message"))
+            except Exception:
+                LOG.exception("策略冲突本地 TTS 提示异常")
+
+    def _maybe_emit_strategy_pit_trigger(self) -> None:
+        """Emit one deterministic proactive trigger on an active plan's pit lap."""
+        if self.ai_paused() or not bool(self.config.get("proactive_enabled", True)):
+            return
+        snap = self._saved_strategy_snapshot()
+        if snap is None:
+            return
+        saved = snap.get("saved") or {}
+        plans = [p for p in (saved.get("plans") or []) if isinstance(p, dict)]
+        active = str(saved.get("active_plan") or "A")
+        plan = next((p for p in plans if str(p.get("id")) == active), None)
+        if plan is None:
+            return
+        try:
+            state_snap = self.state.snapshot()
+        except Exception:
+            return
+        session = state_snap.get("session") or {}
+        if session.get("mode") != "race" or not state_snap.get("live") or state_snap.get("stale"):
+            return
+        try:
+            current_lap = int((state_snap.get("player") or {}).get("lap") or 0)
+        except (TypeError, ValueError):
+            return
+        if current_lap <= 0:
+            return
+        for boundary in plan.get("pit_laps") or []:
+            try:
+                pit_lap = int(boundary)
+            except (TypeError, ValueError):
+                continue
+            if current_lap != pit_lap:
+                continue
+            tid = f"strategy_pit_{saved.get('strategy_id')}_{saved.get('revision')}_{active}_{pit_lap}"
+            if tid in self._trigger_ids_seen:
+                continue
+            self._record_triggers([{
+                "id": tid, "t": time.time(), "code": "STRATEGY_PIT", "label": "按计划进站窗口",
+                "detail": f"目前第 {current_lap} 圈，已到当前激活 Plan {active} 的计划进站圈：本圈结束后进站。只按当前计划提醒进站，不提及未激活计划，不提前透露后续停站。",
+                "priority": "critical", "tone": "warn", "data": {"plan": active, "pit_lap": pit_lap},
+            }])
+            break
 
     def _devices(self) -> dict[str, Any]:
         if self.audio is not None and hasattr(self.audio, "devices"):
@@ -338,6 +806,114 @@ class EngineerService:
         return prompt
 
     # --------------------------------------------------------------- telemetry
+    def _history_meta_from_state(self, now: float | None = None) -> dict[str, Any] | None:
+        try:
+            snap = self.state.snapshot(time.time() if now is None else now)
+        except Exception:
+            return None
+        session = snap.get("session") if isinstance(snap.get("session"), dict) else {}
+        if not session:
+            return None
+        player = snap.get("player") if isinstance(snap.get("player"), dict) else {}
+        name = str(player.get("name") or "").strip()
+        team = str(player.get("team") or "").strip()
+        car_number = player.get("car_number")
+        track_id = session.get("track_id")
+        try:
+            track_int = int(track_id) if track_id is not None else None
+        except (TypeError, ValueError):
+            track_int = None
+        total_laps = session.get("total_laps")
+        try:
+            total_int = int(total_laps) if total_laps is not None and int(total_laps) > 0 else None
+        except (TypeError, ValueError):
+            total_int = None
+        return {
+            "session_uid": str(snap.get("session_uid") or self.state.session_uid or "") or None,
+            "session_type_id": session.get("type_id"),
+            "phase_label": session.get("type"),
+            "track_id": track_int,
+            "track_name": _TRACK_NAMES.get(track_int) if track_int is not None else None,
+            "driver_name": None if name in {"", "等待车手"} else name,
+            "team_name": None if team in {"", "—"} else team,
+            "car_number": None if car_number in (None, 0, "0") else car_number,
+            "total_laps": total_int,
+            "now": time.time() if now is None else now,
+        }
+
+    def _reset_live_for_history_boundary(self) -> None:
+        """Move the live UI onto the next session record without archiving again."""
+        self._reset_circus()
+        self._circus_holding_speech = False
+        self._pending_triggers.clear()
+        self._direct_pending.clear()
+        self._active_direct_item = None
+        self._reply_continuation_due = False
+        self.suggestions.clear()
+        self._seed_messages()
+        self._last_error = None
+        self.request_broadcast()
+
+    def _schedule_live_reset_for_history(self) -> None:
+        if self._history_reset_scheduled:
+            return
+        self._history_reset_scheduled = True
+        loop = self._loop
+        if loop is not None and loop.is_running():
+            def _spawn() -> None:
+                asyncio.create_task(self._handle_history_boundary(), name="gridmind-history-boundary")
+            with contextlib.suppress(Exception):
+                loop.call_soon_threadsafe(_spawn)
+                return
+        self._reset_live_for_history_boundary()
+        self._history_reset_scheduled = False
+
+    async def _handle_history_boundary(self) -> None:
+        try:
+            await self._cancel_generation(reason="session_changed")
+            self._reset_live_for_history_boundary()
+        except Exception:
+            LOG.exception("切换历史会话边界后重置实时对话失败")
+        finally:
+            self._history_reset_scheduled = False
+
+    def _history_observe_packet(self, parsed: dict[str, Any]) -> None:
+        """Persist session metadata and archive on real SEND/UID/category transitions."""
+        if self.history_store is None:
+            return
+        try:
+            pid = parsed.get("packet_id")
+            data = parsed.get("data") if isinstance(parsed.get("data"), dict) else {}
+            header = parsed.get("header") if isinstance(parsed.get("header"), dict) else {}
+            if pid == 3:
+                event_code = str(data.get("event_code") or data.get("m_eventStringCode") or "").strip("\x00 ").upper()
+                if event_code == "SEND":
+                    archived = self.history_store.mark_session_end()
+                    self._history_active_id = None
+                    self._history_observed_uid = None
+                    if archived is not None:
+                        self._schedule_live_reset_for_history()
+                    return
+            uid = str(header.get("m_sessionUID") or self.state.session_uid or "")
+            if pid not in (1, 3, 4) and uid == self._history_observed_uid:
+                return
+            meta = self._history_meta_from_state()
+            if meta is None:
+                return
+            result = self.history_store.observe_telemetry(meta)
+            self._history_observed_uid = uid or str(meta.get("session_uid") or "")
+            active_info = result.get("active") if isinstance(result.get("active"), dict) else {}
+            new_active_id = str(active_info.get("id") or "") or None
+            boundary = bool(result.get("archived_id")) or bool(
+                self._history_active_id and new_active_id and new_active_id != self._history_active_id
+            )
+            if new_active_id:
+                self._history_active_id = new_active_id
+            if boundary:
+                self._schedule_live_reset_for_history()
+        except Exception:
+            LOG.exception("历史会话遥测观察失败")
+
     async def on_parsed_packet(self, parsed: dict[str, Any]) -> None:
         self.consume_parsed_packet(parsed)
 
@@ -349,6 +925,7 @@ class EngineerService:
             self._last_error = f"遥测状态更新失败：{exc}"
             return
         self._record_triggers(triggers)
+        self._history_observe_packet(parsed)
         uid = self.state.session_uid
         if not self._telemetry_online or uid != self._online_session_uid:
             self._telemetry_online = True
@@ -393,6 +970,9 @@ class EngineerService:
             if trigger.get("direct"):
                 # Deterministic lap/sector/timing callouts bypass the LLM and
                 # its cooldown/flying-lap chatter rules; wording is fixed & safe.
+                script_key = _direct_script_key(trigger)
+                if script_key is not None and not self._script_enabled(script_key):
+                    continue
                 self._direct_pending.append(dict(trigger))
                 continue
             weight = PRIORITY_WEIGHT.get(trigger.get("priority", "info"), 0)
@@ -411,7 +991,9 @@ class EngineerService:
                         self._online_session_uid = None
                 triggers = self.state.poll_triggers()
                 self._record_triggers(triggers)
+                self._maybe_emit_strategy_pit_trigger()
                 await self._deliver_direct_announcement()
+                await self._maybe_start_strategy_saved_announcement()
                 await self._maybe_start_proactive()
             except asyncio.CancelledError:
                 raise
@@ -445,28 +1027,84 @@ class EngineerService:
             ):
                 await self._cancel_generation(reason="lap_phase_changed")
 
-    async def _deliver_direct_announcement(self) -> None:
-        """Speak local qualifying timing announcements promptly, in FIFO order."""
-        if self.ai_paused():
-            return
-        now = time.time()
-        while self._direct_pending and now - float(self._direct_pending[0].get("t", 0)) > 45.0:
-            self._direct_pending.popleft()
-        if not self._direct_pending or not self.config.get("proactive_enabled"):
+    def _mark_player_activity(self) -> None:
+        """Player speech/question preempts fixed scripts and resets continuations."""
+        self._player_priority_at = time.monotonic()
+        self._reply_continuation_due = False
+        self._strategy_save_announce_pending = False
+
+    def _direct_turn_busy(self) -> bool:
+        if self._current_task and not self._current_task.done():
+            return True
+        if self._listening or self._ptt_active or self._transcribing or self._thinking or self._active_kind:
+            return True
+        status = self._audio_status()
+        return bool(status.get("speaking") or status.get("listening"))
+
+    def _finish_active_direct_if_done(self) -> None:
+        if self._active_direct_item is None:
             return
         if self._current_task and not self._current_task.done():
             return
-        if self._listening or self._ptt_active or self._transcribing or self._thinking or self._active_kind:
+        if self._thinking or self._active_kind:
             return
-        audio_status = self._audio_status()
-        if audio_status.get("speaking") or audio_status.get("listening"):
+        status = self._audio_status()
+        if status.get("speaking") or status.get("listening"):
             return
-        # Localize at delivery time so switching to an English style also applies
-        # to a timing callout that was already queued a moment earlier.
+        self._active_direct_item = None
+
+    def _requeue_active_direct(self) -> None:
+        item, self._active_direct_item = self._active_direct_item, None
+        if item is None:
+            return
+        requeued = dict(item)
+        requeued.pop("_interrupted_by_player", None)
+        requeued["_interrupted_by_player"] = True
+        if requeued.get("continuation"):
+            prefix = _continuation_prefix(style_output_language(self.config.get("dialogue_style")))
+            detail = str(requeued.get("detail") or "")
+            if detail.startswith(prefix):
+                requeued["detail"] = detail[len(prefix):]
+            requeued.pop("continuation", None)
+        requeued["t"] = time.time()
+        self._direct_pending.appendleft(requeued)
+
+    async def _deliver_direct_announcement(self) -> None:
+        """Speak local qualifying timing callouts without ever upstaging the driver."""
+        if self.ai_paused():
+            return
+        self._finish_active_direct_if_done()
+        # A reply that is still being spoken owns the radio; hold pending
+        # callouts (and don't let them expire merely because TTS was long).
+        if self._direct_turn_busy():
+            return
+        now = time.time()
+        if not self._direct_pending:
+            if self._reply_continuation_due and now - self._reply_continuation_at > 8.0:
+                self._reply_continuation_due = False
+            return
+        if not self.config.get("proactive_enabled"):
+            return
+        while self._direct_pending and now - float(self._direct_pending[0].get("t", 0)) > 45.0:
+            self._direct_pending.popleft()
+        if not self._direct_pending:
+            return
+        # Only the first script immediately following a delivered driver reply
+        # gets the continuation word; idle callouts stay untouched.
         candidate = self._localized_trigger(self._direct_pending.popleft())
         text = " ".join(str(candidate.get("detail") or "").split())
         if not text:
             return
+        if self._reply_continuation_due:
+            language = style_output_language(self.config.get("dialogue_style"))
+            prefix = _continuation_prefix(language)
+            if prefix and not text.startswith(prefix.strip()):
+                candidate = dict(candidate)
+                candidate["detail"] = prefix + text
+                candidate["continuation"] = True
+                text = candidate["detail"]
+            self._reply_continuation_due = False
+        self._active_direct_item = dict(candidate)
         await self._start_generation(kind="proactive", trigger=candidate, user_text=None, direct_text=text)
 
     async def _maybe_start_proactive(self) -> None:
@@ -554,6 +1192,7 @@ class EngineerService:
         return {"speaking": False, "listening": False, "level": 0.0}
 
     async def on_ptt_down(self) -> None:
+        self._mark_player_activity()
         self._ptt_active = True
         self._listening = True
         self._transcribing = False
@@ -575,6 +1214,7 @@ class EngineerService:
     async def on_barge_in(self) -> None:
         # Audio engine has already stopped playback; cancel stale LLM generation
         # and let the capture worker keep listening to the interrupting utterance.
+        self._mark_player_activity()
         self._ptt_active = False
         self._listening = True
         self._transcribing = False
@@ -595,10 +1235,12 @@ class EngineerService:
         self._transcribing = False
         self._thinking = False
         self._listening = False
-        self.messages.append({
+        notice = {
             "id": uuid.uuid4().hex[:12], "role": "system", "kind": kind, "text": text,
             "created_at": time.time(), "gear": self._gear(), "meta": {"trigger": None, "latency_ms": None},
-        })
+        }
+        self.messages.append(notice)
+        self._history_append(notice)
         self._trim_messages()
         self.request_broadcast()
 
@@ -607,17 +1249,20 @@ class EngineerService:
         text = " ".join(str(text or "").split())[:2000]
         if not text:
             return
+        self._mark_player_activity()
         await self._cancel_generation(reason="new_question")
         self._listening = False
         self._transcribing = False
         self._ptt_active = False
         user_msg_id = uuid.uuid4().hex[:12]
         self._active_user_message_id = user_msg_id
-        self.messages.append({
+        user_msg = {
             "id": user_msg_id, "role": "user", "kind": "reply", "text": text,
             "created_at": time.time(), "gear": self._gear(), "source": source,
             "meta": {"trigger": None, "latency_ms": None},
-        })
+        }
+        self.messages.append(user_msg)
+        self._history_append(user_msg)
         self._trim_messages()
         self.request_broadcast()
         if self.ai_paused():
@@ -648,6 +1293,13 @@ class EngineerService:
         self._generation += 1
         task = self._current_task
         active_id = self._active_message_id
+        if self._active_direct_item is not None:
+            if reason in {"ptt_down", "barge_in", "new_question", "superseded"}:
+                # The driver's own question preempted a fixed timing callout:
+                # keep it for after the reply instead of silently losing it.
+                self._requeue_active_direct()
+            else:
+                self._active_direct_item = None
         self._current_task = None
         self._active_message_id = None
         self._active_kind = None
@@ -657,9 +1309,11 @@ class EngineerService:
         self._trigger_id = None  # type: ignore[attr-defined]
         self._active_trigger_id = None
         self._thinking = False
+        cancelled_msg: dict[str, Any] | None = None
         if active_id:
             for msg in self.messages:
                 if msg.get("id") == active_id and msg.get("pending"):
+                    cancelled_msg = msg
                     msg["pending"] = False
                     msg["interrupted"] = True
                     if not msg.get("text"):
@@ -670,6 +1324,8 @@ class EngineerService:
                         else:
                             msg["text"] = "（已让出无线电）"
                     break
+        if cancelled_msg is not None:
+            self._history_sync(cancelled_msg, force=True)
         if task is not None and not task.done():
             task.cancel()
         if self.audio is not None:
@@ -688,7 +1344,7 @@ class EngineerService:
         self._transcribing = False
         self.request_broadcast()
 
-    async def _start_generation(self, *, kind: str, trigger: dict[str, Any] | None = None, user_text: str | None = None, source: str = "text", ack: bool = False, direct_text: str | None = None) -> None:
+    async def _start_generation(self, *, kind: str, trigger: dict[str, Any] | None = None, user_text: str | None = None, source: str = "text", ack: bool = False, direct_text: str | None = None, control_feedback: str | None = None) -> None:
         if self.ai_paused():
             return
         if self._current_task and not self._current_task.done():
@@ -717,6 +1373,7 @@ class EngineerService:
             },
         }
         self.messages.append(msg)
+        self._history_append(msg)
         self._trim_messages()
         self._active_message_id = msg_id
         self._active_kind = kind
@@ -737,6 +1394,7 @@ class EngineerService:
             self._run_generation(
                 generation=generation, msg_id=msg_id, kind=kind, trigger=trigger,
                 user_text=user_text, direct_text=direct_text, source=source, ack=ack,
+                control_feedback=control_feedback,
             ),
             name=f"gridmind-{kind}-{generation}",
         )
@@ -756,6 +1414,7 @@ class EngineerService:
     async def _run_generation(
         self, *, generation: int, msg_id: str, kind: str, trigger: dict[str, Any] | None,
         user_text: str | None, direct_text: str | None = None, source: str = "text", ack: bool = False,
+        control_feedback: str | None = None,
     ) -> None:
         task = asyncio.current_task()
         started = time.perf_counter()
@@ -765,6 +1424,8 @@ class EngineerService:
         speak_buffer = ""
         deferred_speech: list[str] = []
         msg = next((m for m in self.messages if m.get("id") == msg_id), None)
+        reply_completed = False
+        followup_request: dict[str, Any] | None = None
         if self.ai_paused():
             return
         status_ok = True
@@ -775,6 +1436,10 @@ class EngineerService:
         try:
             active_style = get_style(self.config.get("dialogue_style"))
             output_language = style_output_language(active_style.id)
+            allow_control = bool(
+                kind == "reply" and direct_text is None and user_text is not None
+                and control_feedback is None and not self.mock and active_style.kind != "gp_audio_replay"
+            )
             if active_style.kind == "gp_audio_replay" and direct_text is None:
                 await self._run_gp_clip_generation(
                     generation=generation, msg_id=msg_id, kind=kind,
@@ -839,6 +1504,22 @@ class EngineerService:
                     style_block=build_style_block(style_id, user_text=llm_user_text, trigger=trigger, gear=gear, snapshot=snap_now),
                     hidden_note=circus_plan.hidden_note,
                 )
+                # Put hidden protocol notes just before the final user turn
+                # (preserving existing hidden_note recency / API message order).
+                note_index = next(
+                    (idx for idx in range(len(messages) - 1, -1, -1) if messages[idx].get("role") == "user"),
+                    len(messages),
+                )
+                strategy_note = self._strategy_context_block(
+                    kind=kind, user_text=user_text, trigger=trigger, control_feedback=control_feedback,
+                )
+                if strategy_note:
+                    messages.insert(note_index, {"role": "system", "content": strategy_note})
+                    note_index += 1
+                if allow_control:
+                    messages.insert(note_index, {"role": "system", "content": self._control_instructions()})
+                elif control_feedback is not None:
+                    messages.insert(note_index, {"role": "system", "content": control_feedback})
                 client = OpenAICompatClient(settings)
                 max_tokens = min(int(settings.max_tokens), int(gear_cfg["max_tokens"]))
                 thinking_mode_used = settings.thinking_mode
@@ -847,7 +1528,15 @@ class EngineerService:
                 stream = client.stream(messages, max_tokens=max_tokens, temperature=settings.temperature)
             hide_stream_text = bool(circus_plan.silent or circus_plan.pit_trap)
             hold_speech = bool(circus_plan.stall or circus_plan.pit_trap or circus_plan.silent)
-            async for delta in stream:
+            strip_proactive_opener = bool(trigger is not None and kind == "proactive" and direct_text is None)
+            first_visible_piece = True
+            control_raw: str | None = None
+            async for event_type, delta in control_aware_events(
+                stream, allow_control or control_feedback is not None
+            ):
+                if event_type == "control":
+                    control_raw = delta
+                    break
                 if generation != self._generation or self._closing:
                     break
                 if not delta:
@@ -870,6 +1559,10 @@ class EngineerService:
                             safe_piece, allow_apology=circus_plan.allow_apology, hidden_note=bool(circus_plan.hidden_note),
                         )
                         clean_piece = redact_original_driver_names(clean_piece, active_style.id)
+                        if strip_proactive_opener and first_visible_piece:
+                            clean_piece = _strip_proactive_ack(clean_piece)
+                            if clean_piece:
+                                first_visible_piece = False
                         if clean_piece:
                             safe_pieces.append(clean_piece)
                             full = _append_spoken_piece(full, clean_piece)
@@ -881,7 +1574,30 @@ class EngineerService:
                     else:
                         self._enqueue_speech(safe_pieces, generation)
                 self._notify_throttled(0.07)
+                self._history_sync(msg, force=False)
             if generation != self._generation or self._closing:
+                return
+            if control_raw is not None:
+                if not allow_control:
+                    # Protocol violation on a follow-up/unsolicited turn: never
+                    # execute another action and never speak or display raw marker.
+                    if msg is not None:
+                        msg["text"] = "（内部控制回复格式异常，未执行更多操作。请查看对应开关或比赛策略状态。）"
+                        msg["pending"] = False
+                        msg["interrupted"] = True
+                        msg["meta"]["control_protocol_error"] = True
+                    return
+                result = await self._execute_control_raw(control_raw)
+                # The directive-only turn is machine protocol, never a visible
+                # or spoken assistant message and never saved to history.
+                self.messages = [m for m in self.messages if m.get("id") != msg_id]
+                self._history_remove(msg_id)
+                msg = None
+                LOG.info("Hidden control executed: ok=%s message=%s", bool(result.get("ok")), result.get("message"))
+                followup_request = {
+                    "kind": "reply", "user_text": user_text, "source": source, "ack": False,
+                    "control_feedback": self._control_followup_note(result),
+                }
                 return
             pieces, speak_buffer = _pop_speakable(speak_buffer, flush=True)
             safe_pieces = []
@@ -895,6 +1611,10 @@ class EngineerService:
                         safe_piece, allow_apology=circus_plan.allow_apology, hidden_note=bool(circus_plan.hidden_note),
                     )
                     clean_piece = redact_original_driver_names(clean_piece, active_style.id)
+                    if strip_proactive_opener and first_visible_piece:
+                        clean_piece = _strip_proactive_ack(clean_piece)
+                        if clean_piece:
+                            first_visible_piece = False
                     if clean_piece:
                         safe_pieces.append(clean_piece)
                         full = _append_spoken_piece(full, clean_piece)
@@ -956,6 +1676,11 @@ class EngineerService:
                     msg["meta"]["max_tokens_sent"] = completion_budget
                     msg["meta"]["reasoning_reserve"] = reasoning_reserved
             total_ms = int((time.perf_counter() - started) * 1000)
+            if (
+                kind == "reply" and full and not circus_plan.silent
+                and generation == self._generation and not self._closing
+            ):
+                reply_completed = True
             if self.mock:
                 self._last_api_latency_ms = total_ms
             else:
@@ -976,14 +1701,18 @@ class EngineerService:
             self._generation += 1
             if msg is not None and not msg.get("text"):
                 self.messages = [m for m in self.messages if m.get("id") != msg_id]
+                self._history_remove(msg_id)
+                msg = None
             elif msg is not None:
                 msg["pending"] = False
                 msg["interrupted"] = True
-            self.messages.append({
+            err_notice = {
                 "id": uuid.uuid4().hex[:12], "role": "system", "kind": "alert",
                 "text": f"AI 接口调用失败：{exc}", "created_at": time.time(), "gear": self._gear(),
                 "meta": {"trigger": None, "latency_ms": None},
-            })
+            }
+            self.messages.append(err_notice)
+            self._history_append(err_notice)
             if kind == "proactive":
                 self._upsert_suggestion(trigger, f"本次分析未完成：{exc}", pending=False)
             self._trim_messages()
@@ -993,14 +1722,18 @@ class EngineerService:
             if msg is not None and msg.get("pending"):
                 msg["pending"] = False
                 msg["interrupted"] = True
-            self.messages.append({
+            err_notice = {
                 "id": uuid.uuid4().hex[:12], "role": "system", "kind": "alert",
                 "text": f"回答生成遇到异常：{type(exc).__name__}。可重试或在设置中测试 API。",
                 "created_at": time.time(), "gear": self._gear(), "meta": {"trigger": None, "latency_ms": None},
-            })
+            }
+            self.messages.append(err_notice)
+            self._history_append(err_notice)
         finally:
             self._circus_holding_speech = False
+            self._history_sync(msg, force=True)
             if self._current_task is task:
+                preserved_user_message_id = self._active_user_message_id if followup_request else None
                 self._current_task = None
                 self._active_message_id = None
                 self._active_kind = None
@@ -1009,6 +1742,23 @@ class EngineerService:
                 self._active_is_direct = False
                 self._active_user_message_id = None
                 self._thinking = False
+                if reply_completed and not self.ai_paused() and not self._closing:
+                    # A completed driver reply owns the radio. The next fixed
+                    # script within this turn's tail becomes a spoken follow-up.
+                    self._reply_continuation_due = True
+                    self._reply_continuation_at = time.time()
+                    for pending in self._direct_pending:
+                        pending["t"] = time.time()
+                if followup_request and not self.ai_paused() and not self._closing:
+                    self._active_user_message_id = preserved_user_message_id
+                    try:
+                        asyncio.create_task(
+                            self._start_generation(**followup_request),
+                            name=f"gridmind-control-followup-{generation}",
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        LOG.exception("Could not start control follow-up turn: %s", exc)
+                        self._active_user_message_id = None
                 self.request_broadcast()
 
     def _enqueue_speech(self, pieces: list[str], generation: int) -> None:
@@ -1506,6 +2256,15 @@ class EngineerService:
 
     async def clear_chat(self) -> None:
         await self._cancel_generation(reason="clear")
+        self._reply_continuation_due = False
+        self._strategy_save_announce_pending = False
+        if self.history_store is not None:
+            try:
+                self.history_store.rotate_for_reset()
+                active = self.history_store.snapshot_active()
+                self._history_active_id = str(active.get("id")) if isinstance(active, dict) and active.get("id") else None
+            except Exception:
+                LOG.exception("重置对话时归档历史失败")
         self._reset_circus()
         self._pending_triggers.clear()
         self._direct_pending.clear()
@@ -1518,6 +2277,15 @@ class EngineerService:
     async def switch_career_context(self, driver_name: str) -> None:
         """Start a clean live-radio thread when the selected driver changes."""
         await self._cancel_generation(reason="career_switch")
+        self._reply_continuation_due = False
+        self._strategy_save_announce_pending = False
+        if self.history_store is not None:
+            try:
+                self.history_store.rotate_for_reset()
+                active = self.history_store.snapshot_active()
+                self._history_active_id = str(active.get("id")) if isinstance(active, dict) and active.get("id") else None
+            except Exception:
+                LOG.exception("切换车手时归档历史失败")
         self._reset_circus()
         self.suggestions.clear()
         self._pending_triggers.clear()

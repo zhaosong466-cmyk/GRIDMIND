@@ -64,6 +64,35 @@ def _bool(v: Any, yes: str = "是", no: str = "否") -> str:
     return yes if v else no
 
 
+_TRACK_VISIBLE_CODES = {"COLL", "SCAR", "RDFL", "CHQF", "LGOT", "STLG", "OVTK"}
+_RACE_CONTROL_CODES = {"PENA", "DTSV", "SGSV", "DRSD", "DRSE", "RTMT", "FTLP", "RCWN", "TMPT", "SPTP", "FLBK"}
+_TELEMETRY_CODES = {"DMG", "ERS", "FUEL", "TYRE", "WX", "PIT", "STRATEGY", "DRS"}
+_TIMING_CODES = {"LAP", "SECTOR", "Q3RANK", "POSITION", "QUALI", "LINK"}
+
+
+def trigger_provenance(trigger: dict[str, Any]) -> tuple[str, str]:
+    """Classify an internal trigger so the model never mistakes it for driver speech.
+
+    Returns (machine_source, Chinese source/handling note). The event is always
+    system-originated; these categories only guide how naturally to phrase it.
+    """
+    code = str(trigger.get("code") or "").upper()
+    data = trigger.get("data") if isinstance(trigger.get("data"), dict) else {}
+    event_code = str(data.get("event_code") or "").upper()
+    code = code or event_code
+    if trigger.get("direct"):
+        return "fixed_script", "本地固定播报脚本输出（不是车手发言）"
+    if code in _TRACK_VISIBLE_CODES:
+        return "track_visible", "赛道/赛会现场可见事件（可从现场或转播画面看到；不是车手报告的）"
+    if code in _RACE_CONTROL_CODES or event_code:
+        return "race_control", "赛会/计时/车队数据事件（来自官方系统或遥测；不是车手发言）"
+    if code in _TELEMETRY_CODES:
+        return "car_telemetry", "赛车/车队遥测数据（来自传感器或车队系统；不是车手肉眼报告）"
+    if code in _TIMING_CODES:
+        return "session_timing", "计时/会话数据（来自计时系统；不是车手发言）"
+    return "system_event", "系统内部事件（不是车手发言）"
+
+
 def build_race_context(snapshot: dict[str, Any], gear: str = "standard", trigger: dict[str, Any] | None = None) -> str:
     """Render a bounded textual snapshot (typically 400–900 Chinese tokens)."""
     gear_cfg = GEAR_CONFIG.get(gear, GEAR_CONFIG["standard"])
@@ -312,9 +341,10 @@ def build_race_context(snapshot: dict[str, Any], gear: str = "standard", trigger
                     "出站大概率落到哪片车阵、会否被挡住或得到干净空气，一两句话说明即可；不需要每句都提出站交通。"
                 )
         if trigger:
+            source_key, source_note = trigger_provenance(trigger)
             lines.append(
                 "内部触发事件：" + _safe(trigger.get("label"), 80) + "；" + _safe(trigger.get("detail"), 260)
-                + f"（优先级 {trigger.get('priority', 'medium')}）"
+                + f"（优先级 {trigger.get('priority', 'medium')}；来源={source_key}；{source_note}）"
             )
     lines.append(
         f"回答档位：{gear_cfg['label']}（{gear_cfg['english']}）；目标：{gear_cfg['target_chars']}；风格：{gear_cfg['tone_rule']} "
@@ -355,11 +385,19 @@ def build_messages(
         if role in {"user", "assistant"} and content:
             messages.append({"role": role, "content": content[:1600]})
     if trigger is not None:
+        source_key, source_note = trigger_provenance(trigger)
         messages.append({
-            "role": "user",
+            # Internal event-bus turn, NOT a driver utterance. Keeping the user
+            # role for this used to make models answer "Copy, mate" as if the
+            # driver had reported a crash/yellow flag/safety car themselves.
+            "role": "system",
             "content": (
-                "【系统内部触发，不是车手的原话】现在请按当前档位主动向车手说一段即时工程师提醒。"
-                f"触发：{trigger.get('label')}。背景：{trigger.get('detail')}。"
+                "【内部系统事件 → 工程师；driver_spoke=false；不是车手发言，也不是车手发送的无线电】"
+                f"来源={source_key}（{source_note}）。\n"
+                "现在请按当前档位主动向车手说一段即时工程师提醒。"
+                f"事件：{trigger.get('label')}。背景：{trigger.get('detail')}。\n"
+                "措辞约束：绝不要以 Copy / Copy that / Roger / Received / 收到 / 明白 等应答式话语开头，也不要暗示是车手告诉你的。"
+                "赛道可见事件可自然说看到了/看见（英文如 I saw that / We can see that）；纯遥测/计时数据用数据显示/Our numbers show 一类的表达。"
                 "只依据遥测，优先给最有用的结论与下一步；若信息不足，直说正在观察什么。不要重复最近已说过的建议，不要问候或复述上下文标签。"
             ),
         })

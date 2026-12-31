@@ -32,7 +32,9 @@ from .audio.engine import AudioEngine
 from .assets import AssetError, AUDIO_SLOTS, BRANDING_SLOTS, branding_state, detect_image_mime, save_audio_slot, save_branding_slot
 from .career import CareerError, CareerStore, CareerValidationError
 from .config import CACHE_DIR, CONFIG_PATH, CUSTOM_AUDIO_DIR, CUSTOM_BRANDING_DIR, DATA_DIR, LOG_DIR, STATIC_DIR, Config
-from .service import EngineerService
+from .history import ConversationStore, register_history_routes
+from .service import EngineerService, _TRACK_NAMES
+from .strategy import StrategyStore, register_strategy_routes
 from .styles import get_style
 from .telemetry.parser import parse_packet
 from .telemetry.simulation import DemoSimulation
@@ -41,6 +43,24 @@ from .vision import VisionError, VisionService
 from .vision_prompts import PROMPT_DEFAULTS
 
 LOG = logging.getLogger("gridmind")
+
+
+class _ObservedStrategyStore(StrategyStore):
+    """Thin integration wrapper: emits save notifications without touching module internals."""
+
+    def __init__(self, *, root: Path | None = None, event_sink: Any = None, on_saved: Any = None) -> None:
+        self._on_saved_callback = on_saved
+        super().__init__(root=root, event_sink=event_sink)
+
+    def save(self, total_laps: Any = None, plans: Any = None) -> dict[str, Any]:
+        result = super().save(total_laps, plans)
+        callback = self._on_saved_callback
+        if callable(callback):
+            try:
+                callback(result)
+            except Exception:
+                LOG.exception("策略保存通知回调失败")
+        return result
 
 
 def _existing_gridmind_url(host: str, port: int) -> str | None:
@@ -359,6 +379,10 @@ class GridMindServer:
         self._closing = False
         self.store = CareerStore()
         self.vision = VisionService(self.config, self.store)
+        self.history_store = ConversationStore()
+        self.strategy_store = _ObservedStrategyStore(
+            event_sink=self._on_strategy_event, on_saved=self._on_strategy_saved,
+        )
         self._last_notice_uid: str | None = None
 
     def mark_dirty(self) -> None:
@@ -370,6 +394,7 @@ class GridMindServer:
         self.loop = asyncio.get_running_loop()
         self.service = EngineerService(
             self.config, self.state, broadcast=self.mark_dirty, mock=bool(getattr(self.args, "mock_ai", False)),
+            history_store=self.history_store, strategy_store=self.strategy_store,
         )
         self.audio = AudioEngine(
             self.config, self.loop,
@@ -426,6 +451,66 @@ class GridMindServer:
                 self.loop.create_task(self._setup_transport())
         if self.window is not None and any(k in changed for k in ("overlay_mode", "always_on_top")):
             self.window.apply(overlay=bool(self.config.get("overlay_mode")), topmost=bool(self.config.get("always_on_top")))
+
+    def _strategy_live_context(self, snapshot: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """Authoritative race-only telemetry view supplied to the strategy module."""
+        try:
+            snap = snapshot if isinstance(snapshot, dict) else self.state.snapshot()
+            if not snap.get("live") or snap.get("stale"):
+                return None
+            session = snap.get("session") if isinstance(snap.get("session"), dict) else {}
+            if session.get("mode") != "race":
+                return None
+            try:
+                total = int(session.get("total_laps") or 0)
+            except (TypeError, ValueError):
+                return None
+            if total < 2:
+                return None
+            uid = str(snap.get("session_uid") or self.state.session_uid or "").strip()
+            if not uid or uid == "unknown":
+                return None
+            raw_track = session.get("track_id")
+            try:
+                track_id = int(raw_track) if raw_track is not None else None
+            except (TypeError, ValueError):
+                track_id = None
+            return {
+                "session_uid": uid,
+                "total_laps": total,
+                "track_id": track_id,
+                "track_name": _TRACK_NAMES.get(track_id) if track_id is not None else None,
+            }
+        except Exception:
+            LOG.exception("构建策略实时遥测上下文失败")
+            return None
+
+    def _spawn_inner_task(self, coro: Any, name: str) -> None:
+        """Schedule an internal async callback on the running server loop."""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            with contextlib.suppress(Exception):
+                coro.close()
+            return
+        task = asyncio.create_task(coro, name=name)
+        if hasattr(self, "_tasks") and isinstance(self._tasks, list):
+            self._tasks.append(task)
+
+    def _on_strategy_event(self, event: dict[str, Any]) -> None:
+        if not isinstance(event, dict) or event.get("type") != "conflict_started":
+            return
+        service = getattr(self, "service", None)
+        if service is None:
+            return
+        conflict = event.get("conflict") if isinstance(event.get("conflict"), dict) else {}
+        self._spawn_inner_task(service.announce_strategy_conflict(conflict), "gridmind-strategy-conflict")
+
+    def _on_strategy_saved(self, snapshot: dict[str, Any]) -> None:
+        service = getattr(self, "service", None)
+        if service is None:
+            return
+        self._spawn_inner_task(service.notify_strategy_saved(snapshot), "gridmind-strategy-saved")
 
     def _ui_payload(self) -> dict[str, Any]:
         state = self.service.ui_state()
@@ -536,6 +621,14 @@ class GridMindServer:
         app.router.add_get("/api/state", self._api_state)
         app.router.add_get("/styles.css", self._static_root_file)
         app.router.add_get("/app.js", self._static_root_file)
+        app.router.add_get("/history", self._history_page)
+        app.router.add_get("/history.html", self._history_page)
+        app.router.add_get("/history.css", self._static_root_file)
+        app.router.add_get("/history.js", self._static_root_file)
+        app.router.add_get("/strategy", self._strategy_page)
+        app.router.add_get("/strategy.html", self._strategy_page)
+        app.router.add_get("/strategy.css", self._static_root_file)
+        app.router.add_get("/strategy.js", self._static_root_file)
         app.router.add_get("/career", self._career_page)
         app.router.add_get("/career.html", self._career_page)
         app.router.add_get("/styles", self._styles_page)
@@ -575,6 +668,12 @@ class GridMindServer:
         app.router.add_get("/api/export/{scope}", self._api_export)
         app.router.add_post("/api/import/{scope}", self._api_import)
         app.router.add_get("/healthz", self._healthz)
+        history_store = getattr(self, "history_store", None)
+        if history_store is not None:
+            register_history_routes(app, history_store)
+        strategy_store = getattr(self, "strategy_store", None)
+        if strategy_store is not None:
+            register_strategy_routes(app, strategy_store, self._strategy_live_context)
         if STATIC_DIR.exists():
             app.router.add_static("/static/", STATIC_DIR, name="static")
             assets = STATIC_DIR / "assets"
@@ -605,7 +704,7 @@ class GridMindServer:
 
     async def _static_root_file(self, request: web.Request) -> web.StreamResponse:
         name = request.path.lstrip("/")
-        if name not in {"styles.css", "app.js", "hub.js", "hub.css", "career.js", "career.css", "dialogue_styles.css", "dialogue_styles.js"}:
+        if name not in {"styles.css", "app.js", "hub.js", "hub.css", "career.js", "career.css", "dialogue_styles.css", "dialogue_styles.js", "history.css", "history.js", "strategy.css", "strategy.js"}:
             raise web.HTTPNotFound()
         target = STATIC_DIR / name
         if not target.exists():
@@ -622,6 +721,18 @@ class GridMindServer:
         target = STATIC_DIR / "dialogue_styles.html"
         if not target.exists():
             return web.Response(text="Dialogue styles UI is not installed yet.", status=503)
+        return web.FileResponse(target, headers={"Cache-Control": "no-cache"})
+
+    async def _history_page(self, request: web.Request) -> web.StreamResponse:
+        target = STATIC_DIR / "history.html"
+        if not target.exists():
+            return web.Response(text="History UI is not installed yet.", status=503)
+        return web.FileResponse(target, headers={"Cache-Control": "no-cache"})
+
+    async def _strategy_page(self, request: web.Request) -> web.StreamResponse:
+        target = STATIC_DIR / "strategy.html"
+        if not target.exists():
+            return web.Response(text="Strategy UI is not installed yet.", status=503)
         return web.FileResponse(target, headers={"Cache-Control": "no-cache"})
 
     async def _api_styles_list(self, request: web.Request) -> web.Response:
@@ -1124,10 +1235,18 @@ class GridMindServer:
 
     async def _broadcast_loop(self) -> None:
         last_state_sent = 0.0
+        last_strategy_observed = 0.0
         while not self._closing:
             try:
                 await asyncio.sleep(0.075)
                 now = time.monotonic()
+                store = getattr(self, "strategy_store", None)
+                if store is not None and now - last_strategy_observed >= 0.5:
+                    last_strategy_observed = now
+                    try:
+                        store.observe_live(self._strategy_live_context())
+                    except Exception:
+                        LOG.exception("后台观察比赛策略/实时遥测失败")
                 if not self.ws_clients:
                     self._dirty.clear()
                     continue

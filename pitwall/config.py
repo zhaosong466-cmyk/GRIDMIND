@@ -66,6 +66,14 @@ DEFAULTS: dict[str, Any] = {
     # Manual global kill-switch for all AI / API functions (chat, proactive,
     # vision extraction, style trial, connection test, cloud ASR fallback).
     "ai_paused": False,
+    # Independent deterministic qualifying callout switches (AI-controllable
+    # only through the strict hidden control protocol).
+    "script_qualifying_sectors": True,
+    "script_q3_order": True,
+    "script_position_drop": True,
+    # After saving strategy: a local cue always plays; optional AI confirmation
+    # is off by default so saving never spends model tokens unless opted in.
+    "strategy_announce_on_save": False,
     # Engineer response intensity & dialogue persona style
     "gear": "standard",
     "dialogue_style": "default",
@@ -104,6 +112,7 @@ MASK = "••••••••"
 # Exact SHA-256 of previous built-in defaults whose prompt can be upgraded
 # automatically. User-edited prompts (different hashes) are never overwritten.
 LEGACY_SYSTEM_PROMPT_HASHES = {
+    "4458219680075a38bb206371ca48be12202ee16bf3f589918b2835af4c04e861",  # v1.7.11 default before proactive provenance rules
     "e6f94dc12c78e23073ca1afed0f5c49cf28abe882ab2663346ea6617795c9468",  # pre-fuel-semantics v1.7.6 default
     "e2ab4eb7780d866072df4ef167c5a97903739142442d82f9b3d243105f9764ad",  # v1.1 initial default
     "e201dd2c24ec1e271f81b84cfb9047f0b9d103d02d3e196a74c93a2d89f88550",  # v1.1.1 defensive-tone interim default

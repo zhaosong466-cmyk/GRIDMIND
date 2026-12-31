@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0B0E0F">
+  <title>历史会话 · GRIDMIND</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='7' fill='%23FF5A1F'/%3E%3Cpath d='M26 12.5A10 10 0 1 0 28.5 20v-2.2h-8.4' fill='none' stroke='%23101314' stroke-width='3.6'/%3E%3Ccircle cx='29' cy='8' r='2.3' fill='%23BDF03A'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/history.css">
+  <script src="/history.js" defer></script>
+</head>
+<body>
+<!--
+  GRIDMIND · 历史会话 / CONVERSATION ARCHIVE（pitwall/static/history.html）
+  ────────────────────────────────────────────────────────────────────────────
+  只读回顾页：石墨黑台面 + 暖白纸面 + 信号橙；琥珀专门强调“手动重置对话”。
+  所有归档内容由 /history.js 以 textContent 写入 DOM，不使用 innerHTML；本页不提供
+  任何编辑、删除、发送或设置入口；不读取、不显示任何 API Key。
+  结构：顶栏（返回赛控台 / 只读归档 / 归档数 / 刷新）→ 归档规则提示条 →
+        视图切换（所有对话 / 按车手）→ 左：归档列表，右：只读对话纸面。
+-->
+<div class="hist-app" id="histApp">
+  <div class="bg-layer" aria-hidden="true"></div>
+
+  <!-- ══════════ 顶栏 ══════════ -->
+  <header class="hist-top">
+    <a class="back-link" id="backToConsole" href="/" title="返回实时赛控台">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H6M11.5 6 6 12l5.5 6"/></svg>
+      <span>返回赛控台</span>
+    </a>
+    <div class="hist-brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 36 36"><rect x="1" y="1" width="34" height="34" rx="7" fill="#FF5A1F"/><path d="M25.8 12.3A10 10 0 1 0 28.4 20.2v-2.4h-8.6" fill="none" stroke="#111516" stroke-width="3.7" stroke-linecap="square"/><rect x="21" y="16.1" width="10.5" height="2.9" fill="#111516"/><circle cx="29.6" cy="7.6" r="2.2" fill="#BDF03A"/></svg>
+      </span>
+      <div class="brand-copy">
+        <span class="eyebrow">GRIDMIND · CONVERSATION ARCHIVE</span>
+        <h1>历史会话 <span>/ RADIO LOG</span></h1>
+      </div>
+    </div>
+    <div class="hist-top-right">
+      <span class="tchip tchip--ro" title="本页面只读：可以回顾，不能编辑、删除或发送">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/><circle cx="12" cy="15.2" r="1.2" fill="currentColor" stroke="none"/></svg>
+        <span>只读归档</span>
+      </span>
+      <span class="tchip tchip--count" title="已归档的会话记录总数"><b id="statCount">0</b><span>条已归档</span></span>
+      <button class="btn btn--ghost btn--refresh" id="refreshBtn" type="button" title="重新读取本地归档列表">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5A8 8 0 1 0 17.8 17"/><path d="M20 5.5v6h-6"/></svg>
+        <span>刷新</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ══════════ 归档规则提示 ══════════ -->
+  <div class="hist-notice" role="note" aria-label="归档规则说明">
+    <span class="notice-mark" aria-hidden="true">i</span>
+    <p>关闭软件或刷新<strong>不会归档</strong>当前对话；点击<strong>“重置对话”</strong>会归档并标记为<strong class="notice-em">手动重置</strong>。</p>
+    <span class="notice-tail" aria-hidden="true">CURRENT CHAT STAYS ACTIVE</span>
+  </div>
+
+  <!-- ══════════ 视图切换 ══════════ -->
+  <div class="hist-toolbar">
+    <div class="view-tabs" role="tablist" aria-label="历史会话浏览方式">
+      <button class="view-tab is-active" id="tabAll" type="button" role="tab" aria-selected="true" data-view="all">所有对话<span class="tab-count" id="countAll">0</span></button>
+      <button class="view-tab" id="tabDriver" type="button" role="tab" aria-selected="false" data-view="driver">按车手<span class="tab-count" id="countDrivers">0</span></button>
+    </div>
+    <div class="toolbar-hint" id="viewHint">按结束时间倒序 · 点击任意记录查看只读对话</div>
+  </div>
+
+  <!-- ══════════ 主体：列表 + 只读对话 ══════════ -->
+  <main class="hist-main">
+    <aside class="archive-pane" id="archivePane" aria-label="已归档的会话记录">
+      <div class="archive-list" id="archiveList" aria-live="polite"></div>
+    </aside>
+    <section class="reader-pane" id="readerPane" aria-label="只读对话记录" aria-live="polite"></section>
+  </main>
+
+  <footer class="hist-foot">
+    <span class="foot-brand">GRIDMIND · 本地只读归档</span>
+    <span class="foot-meta">归档以会话类别为单位 · Q1 / Q2 / Q3 合并为一条“排位赛”记录 · 数据仅存本机</span>
+  </footer>
+</div>
+<noscript>
+  <div class="noscript">历史会话页面需要启用 JavaScript 才能读取本机归档。</div>
+</noscript>
+</body>
+</html>

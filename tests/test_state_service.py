@@ -215,7 +215,8 @@ def test_context_is_grounded_compact_and_has_gear() -> None:
     assert msgs[-1] == {"role": "user", "content": "现在轮胎怎么样？"}
     assert len(msgs) == 5
     proactive = build_messages(system_prompt="角色", snapshot=snap, gear="standard", history=[], trigger={"label": "进站", "detail": "已进站", "priority": "high"})
-    assert "内部触发" in proactive[-1]["content"] and proactive[-1]["role"] == "user"
+    assert "内部系统事件" in proactive[-1]["content"] and "driver_spoke=false" in proactive[-1]["content"]
+    assert proactive[-1]["role"] == "system"
 
 
 def test_offline_context_does_not_invent_telemetry() -> None:
